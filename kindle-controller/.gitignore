@@ -1,0 +1,7 @@
+/target/
+# Local config holds the Home Assistant token.
+/config.toml
+/kual/aircon-controller/config.toml
+/kual/aircon-controller/state.json
+/kual/aircon-controller/*.log
+/kual/aircon-controller/bin/aircon-wall-controller

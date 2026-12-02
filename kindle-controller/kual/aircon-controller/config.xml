@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<extension>
+  <information>
+    <name>Aircon Wall Controller</name>
+    <version>0.1.0</version>
+    <author>aircon-artist</author>
+    <id>aircon-controller</id>
+  </information>
+  <menus>
+    <menu type="json" dynamic="false">menu.json</menu>
+  </menus>
+</extension>

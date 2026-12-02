@@ -2,9 +2,9 @@
 // Needs the PubSubClient library (arduino-cli lib install PubSubClient).
 //
 // One sketch for both boards. The board is picked from the chip being compiled for:
-//   ESP32-C3      -> the PCB (../../kicad/esp32-board, README.md): VRES and tablet output sensing,
-//                    tablet output switching and load shedding.
-//   classic ESP32 -> the breadboard prototype (../../breadboard-prototype.md), on an
+//   ESP32-C3      -> the PCB (../kicad/esp32-board, ../../docs/replacement-board-technical.md):
+//                    VRES and tablet output sensing, tablet output switching and load shedding.
+//   classic ESP32 -> the breadboard prototype (../../docs/breadboard-prototype.md), on an
 //                    ESP32-WROOM-32 DevKit. No tablet output.
 //
 // Sends the same frame the original pad sent: 9 x 15 us pulses that pull POWER low,
@@ -43,7 +43,7 @@
 // on the side of the set point the temperature is on, and changes direction only once the
 // temperature is past the other side's resume point. Auto needs the thermostat: with it off
 // (continuous) the unit stays idle.
-// Rooms come from Home Assistant: the "Aircon rooms" blueprint (../../home-assistant) publishes
+// Rooms come from Home Assistant: the "Aircon rooms" blueprint (../../home-assistant-blueprints) publishes
 // each room's name and sensor (retained, saved here too) and forwards its temperature every
 // minute. A reading older than ROOM_STALE_MS, or any reading while HA is offline, isn't used.
 // Thermostat settings and rooms are kept over a reboot.

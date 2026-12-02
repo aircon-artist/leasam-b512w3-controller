@@ -1,34 +1,50 @@
-# Leasam B512W3 aircon wall controller — reverse engineering and replacement
+# Leasam B512W3 Aircon Wall Controller Replacement
 
-This repo documents how a **Leasam Controls B512W3** wall pad talks to its outdoor relay module, and replaces it with an ESP32 board (controlled from Home Assistant) plus a repurposed Kindle as a touchscreen wall controller.
+This project replaces an older **Leasam Controls B512W3** ducted aircon wall controller with a Home Assistant–connected ESP32 controller and a wall-mounted Kindle e-ink touchscreen.
+
+| Before | After |
+| :---: | :---: |
+| ![Original Leasam B512W3 wall controller](pcb-images/buttons.jpeg) | ![Kindle Paperwhite wall controller in 3D-printed case](kindle-controller/preview.jpg) |
+| Original Leasam B512W3 wall pad | Repurposed Kindle Paperwhite running the wall UI |
+
+## How it works
+
+The original wall pad connected over an in-wall cable to the aircon's **relay module**, which lives in an internal cupboard inside the apartment. Rather than trying to emulate the wall pad at the wall, this project splits the job into three parts:
+
+1. **Aircon controller board** ([`replacement-board/`](replacement-board/)) — A small ESP32-C3 board that sits in the internal aircon cupboard and wires directly to the relay module. It sends the same control signals as the original wall pad, enforces the building's water-flow interlock, runs a multi-room thermostat, and connects to Home Assistant over Wi-Fi (MQTT). It also sends low-current power up the old in-wall cable.
+2. **Kindle power board** ([`replacement-board/`](replacement-board/)) — A tiny step-down board that sits behind the wall mount at the other end of the old in-wall cable. It converts the cable power into a safe, current-limited 5 V USB supply so the Kindle stays charged without drawing more current than the original wall pad did.
+3. **Kindle wall controller** ([`kindle-controller/`](kindle-controller/)) — Custom Rust software for a jailbroken Kindle Paperwhite 10th gen, paired with a 3D-printed wall case. It talks to Home Assistant over Wi-Fi to display local weather, room temperatures, and aircon controls on a crisp, glare-free e-ink screen.
+
+Two **Home Assistant blueprints** ([`home-assistant-blueprints/`](home-assistant-blueprints/)) are also included: **Aircon rooms** forwards room temperature sensors to the ESP32 (required for Thermostat and Auto modes; Continuous mode works without it), and **Tablet charging** is an optional blueprint for cycling USB charging power (no longer necessary for the Kindle, as the Kindle firmware shuts off battery charging itself).
+
+## Getting started
+
+Each part has its own step-by-step setup guide:
+
+1. **Build and flash the replacement boards** — Follow [`replacement-board/README.md`](replacement-board/README.md) to fabricate the two PCBs, flash the ESP32 firmware, and connect the controller to Home Assistant.
+2. **Import the Home Assistant blueprints** — Follow [`home-assistant-blueprints/README.md`](home-assistant-blueprints/README.md) to configure your room temperature sensors for the thermostat.
+3. **Set up the Kindle wall controller** — Follow [`kindle-controller/README.md`](kindle-controller/README.md) to build and install the e-ink UI, and [`kindle-controller/case/README.md`](kindle-controller/case/README.md) to print the wall mount.
+
+## Repository layout
+
+| Path | What's inside |
+|---|---|
+| [`replacement-board/`](replacement-board/) | KiCad designs for both PCBs, the ESP32 firmware (`firmware/`), and a 3D-printable cupboard enclosure (`case/`). |
+| [`kindle-controller/`](kindle-controller/) | Rust e-ink touch UI for a jailbroken Kindle Paperwhite, KUAL/autostart scripts, and the 3D-printable wall case (`case/`). |
+| [`home-assistant-blueprints/`](home-assistant-blueprints/) | Home Assistant blueprints for multi-room thermostat temperatures (and optional tablet charge limiting). |
+| [`docs/`](docs/) | Detailed reverse-engineering notes, schematics/power-budget deep dives, breadboard prototype guide, and design history. |
+| [`pcb-images/`](pcb-images/) | Photos of the original Leasam B512W3 wall pad used to trace the circuit. |
+| [`scope-screenshots/`](scope-screenshots/) | Oscilloscope captures of the original pad's control signals across modes and fan speeds. |
 
 ## Safety
 
 > **⚠️ Use at your own risk.**
 >
-> - This project reverse-engineers and replaces part of the control electronics for a **mains-powered air conditioner / heat pump**. Getting it wrong can damage the unit, create a shock or fire hazard, or trip breakers in ways that aren't obvious from outside.
-> - None of this is reviewed, endorsed, or supported by Leasam, your HVAC manufacturer, or your installer. It is **not a certified replacement part**.
-> - It may **void your warranty**, your insurance, or breach local electrical regulations in your area — check before you start.
-> - If you are not confident working inside a powered appliance, get a licensed electrician or HVAC technician to help, or to review your wiring before you connect anything.
-> - Every measurement, assumption and bit of "guesswork" in these notes was true for **one specific unit**. Other Leasam models, firmware revisions, or installations may differ in ways that aren't safe to assume away.
-> - **Never connect a prototype or replacement board and the original pad to the module at the same time.** Turn the aircon off at the isolator before changing any wiring.
-
-## What's here
-
-| | |
-|---|---|
-| [`leasam-b512w3-notes.md`](leasam-b512w3-notes.md) | Reverse-engineering notes on the original wall pad: how it talks to the outdoor relay module (protocol, timing, voltages), what's verified vs. guessed, and open questions. Start here. |
-| [`pcb-images/`](pcb-images/) | Photos of the original pad's board, used for tracing the circuit. |
-| [`scope-screenshots/`](scope-screenshots/) | Oscilloscope captures of the pad's signal, for each mode and fan speed. |
-| [`replacement-board/`](replacement-board/) | The replacement: an ESP32 board that drives the relay module the way the original pad did (plus a thermostat), a second board that trickle-charges a tablet over the old in-wall cable, their firmware, and the KiCad designs. |
-| [`kindle-controller/`](kindle-controller/) | A jailbroken Kindle Paperwhite, running a Rust e-ink UI, as the wall-mounted touchscreen — talking to Home Assistant, not to the relay module directly. Includes a 3D-printable wall case. |
-
-## Suggested reading order
-
-1. [`leasam-b512w3-notes.md`](leasam-b512w3-notes.md) — what the original pad does and how it was figured out.
-2. [`replacement-board/README.md`](replacement-board/README.md) — the replacement electronics and firmware that take over that job.
-3. [`replacement-board/breadboard-prototype.md`](replacement-board/breadboard-prototype.md) — a bring-up/test build using only easy-to-source parts, before committing to the PCB.
-4. [`kindle-controller/README.md`](kindle-controller/README.md) — the wall-mounted touch UI.
+> - This project replaces control electronics for a **mains-powered air conditioner / heat pump**. Wiring mistakes can damage the unit, trip breakers, or create a shock or fire hazard.
+> - Nothing here is endorsed or certified by Leasam or any HVAC manufacturer, and installing it may void your warranty, insurance, or local electrical compliance.
+> - **Australia — licensed electrician required:** Leasam Controls units are primarily sold in Australia. Under **AS/NZS 3000 (Australian/New Zealand Wiring Rules)** and Australian state and territory electrical safety legislation (such as the NSW *Home Building Act 1989*, VIC *Electricity Safety Act 1998*, and QLD *Electrical Safety Act 2002*), work on fixed building wiring or inside mains-powered appliance enclosures **must be carried out by a licensed electrician**. Do not attempt to wire this yourself.
+> - Every measurement here was taken from **one specific installation** — other models or revisions may differ.
+> - **Always turn the aircon off at the isolator before changing any wiring, and never connect the replacement board and the original wall pad at the same time.**
 
 ## License
 

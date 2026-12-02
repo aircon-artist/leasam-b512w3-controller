@@ -7,11 +7,11 @@ It's built in two stages:
 1. **Stage 1: transmit only.** The ESP32 is powered from USB and only sends frames. This answers the main question: does the module act on our frames?
 2. **Stage 2: self-powered.** The ESP32 runs from the module's POWER line, like the real board will.
 
-Sketch: [`firmware/aircon_controller/aircon_controller.ino`](firmware/aircon_controller/aircon_controller.ino), the same firmware as the PCB. It builds for the breadboard when compiled for a classic ESP32 (`esp32:esp32:esp32`), and for the PCB when compiled for an ESP32-C3. It is controlled from Home Assistant over MQTT: copy `secrets.example.h` to `secrets.h` (which git ignores) and fill in the Wi-Fi and MQTT broker settings, and it appears as an **Aircon** device with Power, Mode (Cool / Heat / Fan only) and Fan speed controls, a Compressor running sensor, and diagnostics for AUX voltage (10 s mean, minimum and maximum), Wi-Fi signal and compressor lockout. It needs the PubSubClient library, and Home Assistant needs the MQTT integration (e.g. the Mosquitto broker add-on). Later firmware updates can go over Wi-Fi (ArduinoOTA, host `aircon-test`). Pins below are for a classic ESP32 DevKit (ESP32-WROOM-32). An ESP32-C3 dev board won't work as-is: a C3 build uses the PCB's pins and expects its tablet output circuit.
+Sketch: [`../replacement-board/firmware/firmware.ino`](../replacement-board/firmware/firmware.ino), the same firmware as the PCB. It builds for the breadboard when compiled for a classic ESP32 (`esp32:esp32:esp32`), and for the PCB when compiled for an ESP32-C3. It is controlled from Home Assistant over MQTT: copy `replacement-board/firmware/secrets.example.h` to `replacement-board/firmware/secrets.h` (which git ignores) and fill in the Wi-Fi and MQTT broker settings, and it appears as an **Aircon** device with Power, Mode (Cool / Heat / Fan only) and Fan speed controls, a Compressor running sensor, and diagnostics for AUX voltage (10 s mean, minimum and maximum), Wi-Fi signal and compressor lockout. It needs the PubSubClient library, and Home Assistant needs the MQTT integration (e.g. the Mosquitto broker add-on). Later firmware updates can go over Wi-Fi (ArduinoOTA, host `aircon-test`). Pins below are for a classic ESP32 DevKit (ESP32-WROOM-32). An ESP32-C3 dev board won't work as-is: a C3 build uses the PCB's pins and expects its tablet output circuit.
 
-Stage 1 schematic: [`kicad/breadboard-stage1/`](kicad/breadboard-stage1/) (KiCad 10, plus a PDF). In the schematic, R_TX is **R4**, R_AUX is **R5**, and the AUX read divider is **R6 / R7 / C2**. Every other designator matches this page.
+Stage 1 schematic: [`../replacement-board/kicad/breadboard-stage1/`](../replacement-board/kicad/breadboard-stage1/) (KiCad 10, plus a PDF). In the schematic, R_TX is **R4**, R_AUX is **R5**, and the AUX read divider is **R6 / R7 / C2**. Every other designator matches this page.
 
-Stage 2 schematic: [`kicad/breadboard-stage2/`](kicad/breadboard-stage2/). It is the whole stage 1 circuit plus the power section in §3. There, R_IN is **R8**, the buck module is **U2**, the VRES divider is **R9 / R10**, and the 5 V bulk capacitor is **C4**.
+Stage 2 schematic: [`../replacement-board/kicad/breadboard-stage2/`](../replacement-board/kicad/breadboard-stage2/). It is the whole stage 1 circuit plus the power section in §3. There, R_IN is **R8**, the buck module is **U2**, the VRES divider is **R9 / R10**, and the 5 V bulk capacitor is **C4**.
 
 > **Never connect the original pad and the prototype at the same time.** Turn the aircon off at the isolator before changing any wiring.
 
@@ -120,7 +120,7 @@ A 19 V laptop power brick makes a good imitation of the module. Feed it to POWER
 5. Turn Power off. Try Mode Heat only after the 3-minute lockout has passed again.
 6. Record the AUX voltage diagnostic in each state (it's averaged over 10 s). They are the first data on what the module sends back.
 
-If the module doesn't respond, compare the scope trace with `scope-screenshots/` (pulse depth first, then the gaps). Try a lower R_TX before anything else.
+If the module doesn't respond, compare the scope trace with [`../scope-screenshots/`](../scope-screenshots/) (pulse depth first, then the gaps). Try a lower R_TX before anything else.
 
 ## 5. Differences from the PCB design
 

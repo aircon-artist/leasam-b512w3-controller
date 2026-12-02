@@ -51,7 +51,7 @@ The USB connector symbols numbered their shield pin "5" (tablet board J2) and "S
 
 ## 2026-11-04: removed the superseded single-board design
 
-Deleted `kicad/aircon-replacement.*` (schematic, PCB, project) and `easyeda/`. They described an earlier single-board revision (18 Ω input limiter, no tablet output, no board outline) and were replaced by `kicad/esp32-board/` and `kicad/tablet-board/`. They're still in the git history if needed.
+Deleted `replacement-board/kicad/aircon-replacement.*` (schematic, PCB, project) and `easyeda/`. They described an earlier single-board revision (18 Ω input limiter, no tablet output, no board outline) and were replaced by `replacement-board/kicad/esp32-board/` and `replacement-board/kicad/tablet-board/`. They're still in the git history if needed.
 
 ## 2026-11-04: fixes from the design review
 
@@ -90,7 +90,7 @@ The firmware will be rewritten later. Interim changes:
 
 ### Not changed, still open
 
-- ~~**Thermostat:** room temperature will come from a separate Wi-Fi sensor, outside this design. The firmware rewrite needs a setpoint, hysteresis and a fallback for when the sensor goes quiet.~~ Done since: the firmware has a thermostat (set point, hysteresis, minimum run time, idle with no fresh reading), fed with room temperatures from HA by the *Aircon rooms* blueprint. See [README §3, Thermostat](README.md#thermostat).
-- ~~**What AUX means**~~ Found since: AUX reports the condenser-water flow interlock (VERIFY), about 1.3 V with flow and 0.6 V without (the original pad's "E-C" is the no-flow error), and the firmware now idles the whole unit with no flow. See [README §3, Flow interlock](README.md#flow-interlock). Whether AUX carries anything else is still unknown.
+- ~~**Thermostat:** room temperature will come from a separate Wi-Fi sensor, outside this design. The firmware rewrite needs a setpoint, hysteresis and a fallback for when the sensor goes quiet.~~ Done since: the firmware has a thermostat (set point, hysteresis, minimum run time, idle with no fresh reading), fed with room temperatures from HA by the *Aircon rooms* blueprint. See [technical reference §3, Thermostat](replacement-board-technical.md#thermostat).
+- ~~**What AUX means**~~ Found since: AUX reports the condenser-water flow interlock (VERIFY), about 1.3 V with flow and 0.6 V without (the original pad's "E-C" is the no-flow error), and the firmware now idles the whole unit with no flow. See [technical reference §3, Flow interlock](replacement-board-technical.md#flow-interlock). Whether AUX carries anything else is still unknown.
 - What the module does when frames stop, and what bits 2/3 mean (probably zones, going by SW1's ZONES options). These need testing.
 - The new parts were added on spare areas of the schematic sheet. Open it in KiCad to tidy the placement and run ERC.

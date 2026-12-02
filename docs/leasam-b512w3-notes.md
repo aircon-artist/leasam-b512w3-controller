@@ -4,7 +4,7 @@ Board: **Leasam Controls B512W3 23221-3** (back silkscreen). Label: B51281 W/C, 
 Terminals: **SENS 1, SENS 2, AUX, COMMON, POWER**.
 Installed wiring uses **POWER, COMMON and AUX** only.
 
-Photos: `pcb-images/`. Scope captures: `scope-screenshots/`.
+Photos: [`../pcb-images/`](../pcb-images/). Scope captures: [`../scope-screenshots/`](../scope-screenshots/).
 
 ---
 

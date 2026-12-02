@@ -2,10 +2,24 @@
 
 This project replaces an older **Leasam Controls B512W3** ducted aircon wall controller with a Home Assistant–connected ESP32 controller and a wall-mounted Kindle e-ink touchscreen.
 
-| Before | After |
-| :---: | :---: |
-| ![Original Leasam B512W3 wall controller](pcb-images/buttons.jpeg) | ![Kindle Paperwhite wall controller in 3D-printed case](kindle-controller/preview.jpg) |
-| Original Leasam B512W3 wall pad | Repurposed Kindle Paperwhite running the wall UI |
+<table>
+  <thead>
+    <tr>
+      <th width="50%">Before</th>
+      <th width="50%">After</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td width="50%" align="center"><img src="pcb-images/buttons.jpeg" alt="Original Leasam B512W3 wall controller" width="420"></td>
+      <td width="50%" align="center"><img src="kindle-controller/preview.jpg" alt="Kindle Paperwhite wall controller in 3D-printed case" width="420"></td>
+    </tr>
+    <tr>
+      <td align="center">Original Leasam B512W3 wall pad</td>
+      <td align="center">Repurposed Kindle Paperwhite running the wall UI</td>
+    </tr>
+  </tbody>
+</table>
 
 ## How it works
 

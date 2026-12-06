@@ -2,6 +2,8 @@
 
 Handoff spec for updating the v2 schematic, netlist, designator list and docs, plus an outline of the firmware work that goes with it.
 
+> **Status (2026-12-07):** the schematic, netlist, designators list, BOM and docs are updated, with these differences: the USBLC6-2SC6 (`U5`) and the not-fitted caps (`C22`/`C23`) were left out; the connector-side nets are named `J2_DN`/`J2_DP` (not `USB_DN_CONN`/`USB_DP_CONN`); and `JP1`, an open solder jumper between `J2_DN` and `J2_DP`, was added as a fallback to restore the DCP short. `R24`/`R25` are fitted as `0 Ω` (`C21189`). 35 nets in total. The PCB hasn't been re-laid out for the S3 yet.
+
 ## Goal and decisions
 
 Today the Kindle and the ESP32 only talk through Home Assistant over Wi-Fi. This change adds a direct USB data link through the existing `J2` micro-USB plug, so the aircon can still be controlled from the Kindle when Wi-Fi or Home Assistant is down.

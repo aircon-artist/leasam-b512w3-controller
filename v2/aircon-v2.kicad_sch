@@ -3952,7 +3952,7 @@
 			(at 20.32 44.45 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "TerminalBlock_Dorabo:DB301R-3.96-3P_1x03_P3.96mm_Horizontal"
+		(property "Footprint" "aircon-v2:TerminalBlock_Dorabo_DB301R-3.96-3P"
 			(at 25.4 53.34 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -5123,7 +5123,7 @@
 			(at 160.02 66.04 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "easyeda_lib:CAP-TH_BD6.3-P2.50-D0.6-FD-H11.0"
+		(property "Footprint" "aircon-v2:CP_Radial_D6.3mm_L11mm_P2.50mm_Horizontal_Slot"
 			(at 157.48 66.04 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -5220,7 +5220,7 @@
 			(at 172.72 66.04 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "easyeda_lib:CAP-TH_BD6.3-P2.50-D0.6-FD-H11.0"
+		(property "Footprint" "aircon-v2:CP_Radial_D6.3mm_L11mm_P2.50mm_Horizontal_Slot"
 			(at 170.18 66.04 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -5317,7 +5317,7 @@
 			(at 185.42 66.04 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "easyeda_lib:CAP-TH_BD6.3-P2.50-D0.6-FD-H11.0"
+		(property "Footprint" "aircon-v2:CP_Radial_D6.3mm_L11mm_P2.50mm_Horizontal_Slot"
 			(at 182.88 66.04 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -5414,7 +5414,7 @@
 			(at 198.12 66.04 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "easyeda_lib:CAP-TH_BD6.3-P2.50-D0.6-FD-H11.0"
+		(property "Footprint" "aircon-v2:CP_Radial_D6.3mm_L11mm_P2.50mm_Horizontal_Slot"
 			(at 195.58 66.04 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))

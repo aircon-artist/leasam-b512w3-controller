@@ -1,9 +1,9 @@
 Ref	Value	Footprint	JLCPCB Part #
 C1	100nF	easyeda_lib:C0603	C1591
-C2	220u/35V	easyeda_lib:CAP-TH_BD6.3-P2.50-D0.6-FD-H11.0	C52918214
-C3	220u/35V	easyeda_lib:CAP-TH_BD6.3-P2.50-D0.6-FD-H11.0	C52918214
-C4	220u/35V	easyeda_lib:CAP-TH_BD6.3-P2.50-D0.6-FD-H11.0	C52918214
-C5	220u/35V	easyeda_lib:CAP-TH_BD6.3-P2.50-D0.6-FD-H11.0	C52918214
+C2	220u/35V	aircon-v2:CP_Radial_D6.3mm_L11mm_P2.50mm_Horizontal_Slot	C52918214
+C3	220u/35V	aircon-v2:CP_Radial_D6.3mm_L11mm_P2.50mm_Horizontal_Slot	C52918214
+C4	220u/35V	aircon-v2:CP_Radial_D6.3mm_L11mm_P2.50mm_Horizontal_Slot	C52918214
+C5	220u/35V	aircon-v2:CP_Radial_D6.3mm_L11mm_P2.50mm_Horizontal_Slot	C52918214
 C6	100nF	easyeda_lib:C0603	C1591
 C7	2.2uF 50V	easyeda_lib:C1206	C50254
 C8	100nF	easyeda_lib:C0603	C1591
@@ -22,7 +22,7 @@ C20	100nF	easyeda_lib:C0603	C1591
 C21	100nF	easyeda_lib:C0603	C1591
 D1	SMBJ30A	easyeda_lib:SMB_L4.6-W3.6-LS5.3-RD	C86181
 D2	SS16	easyeda_lib:SMA_L4.3-W2.6-LS5.2-RD	C2481
-J1	DB301R-3.96-3P	TerminalBlock_Dorabo:DB301R-3.96-3P_1x03_P3.96mm_Horizontal	C5445310
+J1	DB301R-3.96-3P	aircon-v2:TerminalBlock_Dorabo_DB301R-3.96-3P	C5445310
 J2	U-G-M5WS-W-01	easyeda_lib:MICRO-USB-SMD_U-G-M5WS-W-01	C283546
 J3	PROG pads	aircon-v2:ProgClip_1x08_P1.00mm_Edge	
 L1	10uH >=1A	easyeda_lib:IND-SMD_L4.0-W4.0_SRN4018TA	C503307

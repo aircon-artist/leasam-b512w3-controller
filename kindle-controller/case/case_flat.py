@@ -70,6 +70,14 @@ CAVITY_H = 55.0       # height of the wall box opening; the cable hole spans it
 HOLE_TO_SCREW = 8.0   # cable hole's right edge to the right-hand screw centre
 OUTER_R = 5.0         # case corner radius
 BASE_CHAMFER = 0.4    # elephant's-foot chamfer on the wall side
+# v2 PCB screw bosses (narrow only): the board hangs off the Kindle's micro-USB plug, so it is screwed down
+# with M2 x 5 self-tapping screws. Positions match the mounting slots H1-H3 in v2/aircon-v2.kicad_pcb.
+PCB_BOSSES = [(30.6, 35.0), (45.5, 7.5), (37.8, -35.75)]
+PCB_BOSS_D = 5.0
+PCB_BOSS_H = 2.75     # panel top to the PCB underside: the mid-mount plug (centreline ~0.25 mm above
+                      # the PCB top) lines up with a port centred on the Kindle's 8.4 mm thickness
+PCB_PILOT_D = 1.6     # M2 self-tapping pilot
+PCB_PILOT_DEPTH = 4.0 # from the boss top (M2 x 5 through a 1.2 mm PCB), leaving ~1.75 mm of panel
 
 # --- Front plate ---
 FRONT_T = 2.0
@@ -242,7 +250,16 @@ def back_plate():
     for ya, yb in ((KY1 - TOP_STOP[1], KY1 - TOP_STOP[0]),
                    (KY0 + BOTTOM_STOP[0], KY0 + BOTTOM_STOP[1])):
         adds.append(box(KX1 + CLR, KX1 + CLR + STOP_W, ya, yb, BACK - 0.01, BACK + STOP_H))
-    return body + Manifold.batch_boolean(adds, m3d.OpType.Add)
+    if NARROW:
+        for bx, by in PCB_BOSSES:
+            adds.append(Manifold.cylinder(PCB_BOSS_H + 0.01, PCB_BOSS_D / 2, circular_segments=SEG)
+                        .translate((bx, by, BACK - 0.01)))
+    body = body + Manifold.batch_boolean(adds, m3d.OpType.Add)
+    if NARROW:
+        pilots = [Manifold.cylinder(PCB_PILOT_DEPTH + 1, PCB_PILOT_D / 2, circular_segments=SEG)
+                  .translate((bx, by, BACK + PCB_BOSS_H - PCB_PILOT_DEPTH)) for bx, by in PCB_BOSSES]
+        body = body - Manifold.batch_boolean(pilots, m3d.OpType.Add)
+    return body
 
 
 def front_plate():

@@ -5931,7 +5931,7 @@
 		(fill (type none))
 		(uuid "9c7d7a22-9411-5fcb-87e5-95ae23bc16fa")
 	)
-	(text "3.3 V BUCK  (LMR51606, 1.1 MHz PFM)"
+	(text "3.3 V BUCK  (LMR51606, 400 kHz PFM)"
 		(exclude_from_sim no)
 		(at 247.65 26.67 0)
 		(effects
@@ -5956,7 +5956,7 @@
 			(at 276.86 49.53 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Value" "LMR51606YDBVR"
+		(property "Value" "LMR51606XDBVR"
 			(at 276.86 52.07 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
@@ -5970,7 +5970,7 @@
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
 		)
-		(property "JLCPCB Part #" "C33545953"
+		(property "JLCPCB Part #" "C21260865"
 			(at 287.02 60.96 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -6262,7 +6262,7 @@
 			(at 326.39 55.88 90)
 			(effects (font (size 1.27 1.27)))
 		)
-		(property "Value" "10uH >=1A"
+		(property "Value" "22uH SRN4018TA-220M"
 			(at 326.39 66.04 90)
 			(effects (font (size 1.27 1.27)))
 		)
@@ -6276,7 +6276,7 @@
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
 		)
-		(property "JLCPCB Part #" "C503307"
+		(property "JLCPCB Part #" "C2042973"
 			(at 326.39 60.96 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -6891,7 +6891,7 @@
 		(fill (type none))
 		(uuid "04c8e2ca-a751-59d5-8ea4-32666a8e2d05")
 	)
-	(text "5 V BUCK  (LMR51606, 1.1 MHz PFM)"
+	(text "5 V BUCK  (LMR51606, 400 kHz PFM)"
 		(exclude_from_sim no)
 		(at 16.51 123.19 0)
 		(effects
@@ -6916,7 +6916,7 @@
 			(at 45.72 143.51 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Value" "LMR51606YDBVR"
+		(property "Value" "LMR51606XDBVR"
 			(at 45.72 146.05 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
@@ -6930,7 +6930,7 @@
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
 		)
-		(property "JLCPCB Part #" "C33545953"
+		(property "JLCPCB Part #" "C21260865"
 			(at 55.88 154.94 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -7222,7 +7222,7 @@
 			(at 95.25 149.86 90)
 			(effects (font (size 1.27 1.27)))
 		)
-		(property "Value" "10uH >=1A"
+		(property "Value" "22uH SRN4018TA-220M"
 			(at 95.25 160.02 90)
 			(effects (font (size 1.27 1.27)))
 		)
@@ -7236,7 +7236,7 @@
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
 		)
-		(property "JLCPCB Part #" "C503307"
+		(property "JLCPCB Part #" "C2042973"
 			(at 95.25 154.94 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))

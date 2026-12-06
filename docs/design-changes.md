@@ -1,5 +1,9 @@
 # Design changes
 
+## 2026-12-07: v2 bucks moved to 400 kHz
+
+The LMR51606YDBVR (C33545953, 1.1 MHz) went out of stock. U1 and U2 are now the 400 kHz LMR51606XDBVR (C21260865): same pinout, 0.8 V reference, PFM light-load mode and 26.5 µA quiescent current, so the feedback resistors and capacitors are unchanged. At 400 kHz, 10 µH would give ~0.9 A of ripple on the 5 V rail, close to the 0.8 A minimum current limit, so L1 and L2 went from 10 µH to 22 µH (SRN4018TA-220M, C2042973, same 4 × 4 mm footprint). Ripple at 19 V in is now 0.31 A (3.3 V) and 0.42 A (5 V), and output ripple ~6–11 mV with the existing 22 µF caps. Efficiency is about the same (slightly lower switching loss, slightly higher DCR). Trade-offs: the inductor saturates at 0.9 A, below the 1.4 A worst-case current limit (only matters during a short, which hiccup mode still handles), and the 3.3 V rail responds a bit more slowly to Wi-Fi bursts (check it on a scope during bring-up).
+
 ## 2026-12-06: v2 single board routed
 
 The [v2 board](../v2/README.md) (controller and Kindle power on one `22 × 112 mm` PCB in the narrow flat Kindle case) is routed and DRC-clean, with JLCPCB BOM and placement files from the Fabrication Toolkit plugin. The narrow flat case's back plates gained three screw bosses with M2 pilot holes for it. It hasn't been built yet; the firmware changes it needs are listed in its README.

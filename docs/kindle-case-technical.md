@@ -44,6 +44,7 @@ In this design the Kindle lies directly on the back panel with no space behind i
 - **Screws:** two wall-box M3.5 screws (must be **flat countersunk** M3.5 × 0.6 on the non-dome variants and tightened just snug, since the left screw sits under the Kindle and a raised head would touch it) plus a third countersunk 4 mm (#8) plasterboard anchor screw 20 mm from the left edge.
 - **Cable hole:** 20.4 × 55 mm in the standard flat variant (10 × 55 mm in `narrow`), running from the Kindle's right edge to 8 mm short of the right-hand screw, with a 37 mm pocket (26.6 mm in `narrow`) to loop the 90° cable.
 - **Back panel:** 3 mm thick (4.2 mm for `dome`).
+- **Locating stops:** only 1.5 mm tall (`STOP_H`). They still catch the Kindle's edge, which lies on the panel, but let the v2 PCB (2.05 mm off the panel) pass over them.
 - **Front plate:** hooks over a top rib and clips into two bottom catches. Fit by tilting ~4–10° to engage the top hook, then swinging the bottom in until it clicks.
 
 ![Section through the hook and a catch](../kindle-controller/case/flat_section.png)

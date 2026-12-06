@@ -53,6 +53,7 @@ BACK = 4.2 if DOME else 3.0  # panel against the wall; the Kindle lies on it
 POCKET = 26.6 if NARROW else 37.0  # space beyond the Kindle's right edge for the 90 degree plug
                       # (15.5 mm) and a loop of cable
 STOP_W = 3.0          # right-hand stops that locate the Kindle sideways
+STOP_H = 1.5          # stop height above the back panel: low enough for the v2 PCB to pass over
 TOP_STOP = (8.0, 22.0)     # from the Kindle's top edge
 BOTTOM_STOP = (5.0, 13.0)  # from the bottom edge
 SCREW_X = 42.0        # 84 mm wall-box screw centres
@@ -235,11 +236,12 @@ def back_plate():
 
     body = body - Manifold.batch_boolean(cuts, m3d.OpType.Add)
 
-    # Stops beyond the Kindle's right edge, clear of the cable hole.
+    # Low stops beyond the Kindle's right edge, clear of the cable hole. They catch the
+    # Kindle's edge (it lies on the panel) but leave room for the v2 PCB to pass over.
     adds = []
     for ya, yb in ((KY1 - TOP_STOP[1], KY1 - TOP_STOP[0]),
                    (KY0 + BOTTOM_STOP[0], KY0 + BOTTOM_STOP[1])):
-        adds.append(box(KX1 + CLR, KX1 + CLR + STOP_W, ya, yb, BACK - 0.01, Z_TOP))
+        adds.append(box(KX1 + CLR, KX1 + CLR + STOP_W, ya, yb, BACK - 0.01, BACK + STOP_H))
     return body + Manifold.batch_boolean(adds, m3d.OpType.Add)
 
 

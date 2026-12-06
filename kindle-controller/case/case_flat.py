@@ -67,8 +67,6 @@ WALL_SCREW_D = 4.5    # clearance for a 4 mm (#8) countersunk screw
 WALL_SCREW_CSK = 9.0  # countersink diameter (head ~8.4)
 CAVITY_H = 55.0       # height of the wall box opening; the cable hole spans it
 HOLE_TO_SCREW = 8.0   # cable hole's right edge to the right-hand screw centre
-PAD_D = 13.0          # locating recesses for stick-on pads (12.7 mm bumpers)
-PAD_RECESS = 0.4
 OUTER_R = 5.0         # case corner radius
 BASE_CHAMFER = 0.4    # elephant's-foot chamfer on the wall side
 
@@ -116,9 +114,6 @@ CATCHES_X = [X0 + CATCH_FROM_END, X1 - CATCH_FROM_END]
 HOOK_X = (X0 + OUTER_R + 3, X1 - OUTER_R - 3)
 WALL_SCREW_X = X0 + WALL_SCREW_FROM_LEFT
 HOLE = (KX1, SCREW_X - HOLE_TO_SCREW, -CAVITY_H / 2, CAVITY_H / 2)
-PADS = [(X0 + 12, Y0 + 12), (X0 + 12, Y1 - 12), (X1 - 12, Y0 + 12), (X1 - 12, Y1 - 12),
-        (-75, Y0 + 12), (-75, Y1 - 12),
-        (WALL_SCREW_X, -14), (WALL_SCREW_X, 14)]
 
 
 # --- Helpers ---
@@ -221,11 +216,6 @@ def back_plate():
         else:
             cuts.append(countersunk(sx - SCREW_SLOT, sx + SCREW_SLOT, 0, SCREW_D, SCREW_CSK))
     cuts.append(countersunk(WALL_SCREW_X, WALL_SCREW_X, 0, WALL_SCREW_D, WALL_SCREW_CSK))
-
-    # Locating recesses for stick-on pads on the wall side.
-    for px, py in PADS:
-        cuts.append(Manifold.cylinder(PAD_RECESS + 1, PAD_D / 2, circular_segments=SEG)
-                    .translate((px, py, -1)))
 
     # Hook groove along the top wall; catch grooves on the bottom wall.
     y = H / 2 - INSET

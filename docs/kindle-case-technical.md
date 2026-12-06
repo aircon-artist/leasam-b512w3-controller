@@ -43,7 +43,7 @@ In this design the Kindle lies directly on the back panel with no space behind i
 - **Dome-head versions (`python case_flat.py dome` or `narrow dome`):** writes `flat_dome_*.stl` / `flat_narrow_dome_*.stl` with 8.6 × 2.7 mm counterbores for dome-head M3.5 wall-plate screws (heads up to ~8 mm across and 2.5 mm high; adjust `DOME_HEAD_D` / `DOME_HEAD_H` if larger). The back panel is 4.2 mm thick (14.8 mm total depth vs. 13.6 mm), and each dome variant has its own taller front plate.
 - **Screws:** two wall-box M3.5 screws (must be **flat countersunk** M3.5 × 0.6 on the non-dome variants and tightened just snug, since the left screw sits under the Kindle and a raised head would touch it) plus a third countersunk 4 mm (#8) plasterboard anchor screw 20 mm from the left edge.
 - **Cable hole:** 20.4 × 55 mm in the standard flat variant (10 × 55 mm in `narrow`), running from the Kindle's right edge to 8 mm short of the right-hand screw, with a 37 mm pocket (26.6 mm in `narrow`) to loop the 90° cable.
-- **Back panel:** 3 mm thick (4.2 mm for `dome`), with eight 0.4 mm recesses on the wall side for 12.7 mm stick-on bumper pads (~1 mm thick) to bridge wall bumps.
+- **Back panel:** 3 mm thick (4.2 mm for `dome`).
 - **Front plate:** hooks over a top rib and clips into two bottom catches. Fit by tilting ~4–10° to engage the top hook, then swinging the bottom in until it clicks.
 
 ![Section through the hook and a catch](../kindle-controller/case/flat_section.png)

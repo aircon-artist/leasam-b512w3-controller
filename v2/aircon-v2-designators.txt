@@ -24,7 +24,7 @@ D1	SMBJ30A	easyeda_lib:SMB_L4.6-W3.6-LS5.3-RD	C86181
 D2	SS16	easyeda_lib:SMA_L4.3-W2.6-LS5.2-RD	C2481
 J1	DB301R-3.96-3P	TerminalBlock_Dorabo:DB301R-3.96-3P_1x03_P3.96mm_Horizontal	C5445310
 J2	U-G-M5WS-W-01	easyeda_lib:MICRO-USB-SMD_U-G-M5WS-W-01	C283546
-J3	PROG pads	Connector_PinHeader_2.54mm:PinHeader_1x06_P2.54mm_Vertical_SMD_Pin1Left	
+J3	PROG pads	aircon-v2:ProgClip_1x08_P1.00mm_Edge	
 L1	10uH >=1A	easyeda_lib:IND-SMD_L4.0-W4.0_SRN4018TA	C503307
 L2	10uH >=1A	easyeda_lib:IND-SMD_L4.0-W4.0_SRN4018TA	C503307
 Q1	AO3422	easyeda_lib:SOT-23_L2.9-W1.3-P1.90-LS2.4-BR	C37130

@@ -9667,7 +9667,7 @@
 			(at 287.02 151.13 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Connector_PinHeader_2.54mm:PinHeader_1x06_P2.54mm_Vertical_SMD_Pin1Left"
+		(property "Footprint" "aircon-v2:ProgClip_1x08_P1.00mm_Edge"
 			(at 294.64 160.02 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))

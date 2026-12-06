@@ -8,7 +8,7 @@ A two-part 3D-printable wall mount for the **Kindle Paperwhite 10th gen** in lan
 
 All ready-to-print models live in `stl/`:
 
-- **Flat-mount narrow** (`flat_narrow_back_plate.stl` + `flat_narrow_front_plate.stl`) — Slimmest profile (202.4 mm wide): the Kindle lies flat against the back panel and the cable drops straight into the wall cavity. Add `dome_` (`flat_narrow_dome_*.stl`) if you're using dome-head M3.5 wall-plate screws instead of countersunk ones.
+- **Flat-mount narrow** (`flat_narrow_back_plate.stl` + `flat_narrow_front_plate.stl`) — Slimmest profile (202.4 mm wide): the Kindle lies flat against the back panel and the cable drops straight into the wall cavity. Add `dome_` (`flat_narrow_dome_*.stl`) if you're using dome-head M3.5 wall-plate screws instead of countersunk ones. The narrow back plates also have three screw bosses for the [v2 single-board controller](../../v2/README.md), which fits in the pocket beside the Kindle (fix it with M2 × 5 self-tapping screws); they don't get in the way if you use a plain cable instead.
 - **Flat-mount standard** (`flat_back_plate.stl` + `flat_front_plate.stl`) — Same flat profile with 10 mm extra cable-loop room on the right.
 - **Standard raised** (`back_plate.stl` + `front_plate.stl`) — Centred on the wall-plate screws with 6 mm of cable space behind the Kindle.
 

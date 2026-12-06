@@ -1,6 +1,6 @@
 # Aircon + Kindle Wall Controller — v2 Design & Handoff Notes
 
-A combined, single-PCB v2 redesign that merges the v1 **ESP32 aircon controller** and **Kindle 5 V power board** into one narrow board (`~19–20 × 102 mm` target, **`1.2 mm`** thick) that mounts at the wall inside the existing **narrow flat-mount Kindle case** (`26.6 mm` pocket, `202.4 × 124.8 × 13.6 mm`) and plugs directly into the Kindle Paperwhite 4's micro-USB port.
+A combined, single-PCB v2 redesign that merges the v1 **ESP32 aircon controller** and **Kindle 5 V power board** into one narrow board (**`22 × 112 mm`**, **`1.2 mm`** thick) that mounts at the wall inside the existing **narrow flat-mount Kindle case** (`26.6 mm` pocket, `202.4 × 124.8 × 13.6 mm`) and plugs directly into the Kindle Paperwhite 4's micro-USB port.
 
 > **⚠️ Safety:** Always turn the aircon off at the isolator before touching the in-wall wiring, and never connect the original Leasam B512W3 wall pad at the same time. See the [top-level README](../README.md#safety) for full safety and Australian compliance notices.
 
@@ -9,10 +9,13 @@ A combined, single-PCB v2 redesign that merges the v1 **ESP32 aircon controller*
 | File | Description |
 |---|---|
 | [`aircon-v2.kicad_pro`](aircon-v2.kicad_pro) | KiCad 10 project file (with `Power` netclass rules) |
-| [`aircon-v2.kicad_pcb`](aircon-v2.kicad_pcb) | PCB: outline, mounting slots, case reference layer and critical-part placement (unrouted) |
+| [`aircon-v2.kicad_pcb`](aircon-v2.kicad_pcb) | Routed 2-layer PCB with a `Case` reference layer (KiCad 10 DRC: 0 errors, 0 warnings, 0 unconnected; schematic parity clean) |
 | [`aircon-v2.kicad_sch`](aircon-v2.kicad_sch) | Modular A3 schematic separated into 7 logical blocks (KiCad 10 ERC: 0 errors) |
 | [`aircon-v2.kicad_sym`](aircon-v2.kicad_sym) | Project-local symbols (`ESP32-C3-MINI-1`, `LMR51606`, `TPS2553`, transistors, `USB_Micro_B_Plug`) |
-| [`sym-lib-table`](sym-lib-table) | Project symbol library table pointing to `aircon-v2.kicad_sym` |
+| [`sym-lib-table`](sym-lib-table), [`fp-lib-table`](fp-lib-table) | Project library tables |
+| [`aircon-v2.pretty/`](aircon-v2.pretty/) | Custom footprints: capacitor slots, M2 mounting slots, `J1` terminal block, `J3` clip pads |
+| `easyeda_lib.*` | Symbols, footprints and 3D models imported from LCSC/EasyEDA (see below) |
+| [`fabrication-toolkit-options.json`](fabrication-toolkit-options.json) | Settings for the Fabrication Toolkit plugin, which writes the JLCPCB files to `production/` (git ignores it; regenerate from the PCB) |
 | [`aircon-v2.pdf`](aircon-v2.pdf) | Exported schematic PDF |
 | [`aircon-v2-designators.txt`](aircon-v2-designators.txt) | Reference designators, values, footprints, and confirmed LCSC part numbers |
 | [`aircon-v2-netlist.txt`](aircon-v2-netlist.txt) | Exported netlist (34 nets) |
@@ -35,7 +38,7 @@ A combined, single-PCB v2 redesign that merges the v1 **ESP32 aircon controller*
 ## Mechanical, PCB layout & assembly decisions
 
 * **Enclosure fit:** Designed for [`kindle-controller/case/case_flat.py`](../kindle-controller/case/case_flat.py) `narrow` (`POCKET = 26.6 mm`, back-plate cable hole `x = 24.0..34.0`, `y = −27.5..+27.5`). Case coordinates: origin midway between the wall-box screws, `x` right, `y` up, `z'` measured from the back panel surface the Kindle lies on (pocket `z' = 0..8.6`). The PCB's grid/aux origin is this case origin (`KiCad X = 100 + x`, `Y = 100 − y`), and the `Case` user layer (User.1) draws the Kindle edge, pocket, cable hole, low stops, wall-box screw head, USB port and power button.
-* **Board ([`aircon-v2.kicad_pcb`](aircon-v2.kicad_pcb)): `22 × 112 mm`, 2 layers, `1.2 mm`,** spanning `x = 26.8..48.8`, `y = −56..+56` (`2.2 mm` from the pocket wall, `2.4 mm` from the pocket ends). The left edge is `2.8 mm` from the Kindle's right edge, set by `J2`'s plug. Critical parts are placed and locked; the small passives are grouped by function for routing. Copper-to-edge clearance is `0.3 mm` (for `J3`).
+* **Board ([`aircon-v2.kicad_pcb`](aircon-v2.kicad_pcb)): `22 × 112 mm`, 2 layers, `1.2 mm`,** spanning `x = 26.8..48.8`, `y = −56..+56` (`2.2 mm` from the pocket wall, `2.4 mm` from the pocket ends). The left edge is `2.8 mm` from the Kindle's right edge, set by `J2`'s plug. Copper-to-edge clearance is `0.3 mm` (for `J3`).
 * **Mounting (`H1`–`H3`):** `M2` slots (`2.2 × 4.2 mm`, `±1 mm` travel along `x` so the plug can seat fully before tightening) at `(30.6, 35.0)`, `(45.5, 7.5)` and `(37.8, −35.75)`, screwed with `M2 × 5` self-tappers into `Ø5 × 2.75 mm` bosses on the narrow case's back panel (`PCB_BOSSES` in `case_flat.py`). The bosses avoid the cable hole, the wall-box screw head at `(42, 0)` and the Kindle stops (now only `1.5 mm` tall, so the board passes over them).
 * **PCB thickness and height:** Order **`1.2 mm`** FR-4. The bosses put the PCB at `z' = 2.75..3.95`, so the plug's centreline (`~0.25 mm` above the PCB top) is at `z' ≈ 4.2`, the middle of the Kindle's `8.4 mm` thickness. The port only looks roughly centred, so print `flat_narrow_test_back_end.stl` and check the plug lines up; adjust `PCB_BOSS_H` if not. This leaves `4.65 mm` above the PCB top (tallest part: `U4`, `2.4 mm`) and `2.75 mm` below.
 * **`J2` (`U-G-M5WS-W-01`, `C283546`) micro-USB plug:** on the top side at the left edge, centred on the Kindle's port at `y = −10.75`. It's a sink-board (mid-mount) plug: the pins leave the back of the shell `~0.7 mm` from its lower face, so past the board edge the `1.8 mm` shell extends `~0.6 mm` below the PCB top surface and its centreline is `~0.25 mm` above it. Per the HRO drawing the board edge is `1.60 mm` from the peg holes and `1.70 mm` from the shell-tab slots, and the shell runs `8.80 mm` past it. The EasyEDA footprint has been fixed to match: shell pads renamed `SH` (GND), the two locating pegs made NPTH, and its built-in board-edge line moved to `F.Fab` and corrected from `2.70` to `2.44 mm` (on the board edge). **Measure the seated gap between the Kindle and the PCB edge with calipers once `C283546` arrives**; the layout assumes `2.8 mm`.
@@ -45,7 +48,15 @@ A combined, single-PCB v2 redesign that merges the v1 **ESP32 aircon controller*
   * Install Espressif's KiCad library (`PCM_Espressif`) for the `ESP32-C3-MINI-1` footprint. Placed with the antenna end flush with the board's top edge (`y = +56`); the footprint's keep-out zone keeps copper away from the antenna.
   * **Hot-air reflow tip:** Extend the outer LGA pads outward by `~0.5 mm` past the module body so fillets are visible/touch-up-able. Use sparse paste on the centre ground pad (4–5 small dots), preheat gently from the underside, and use low airflow.
 * **`J3` (edge programming pads):** [`aircon-v2:ProgClip_1x08_P1.00mm_Edge`](aircon-v2.pretty/ProgClip_1x08_P1.00mm_Edge.kicad_mod), flat pads for an 8-contact, `1.00 mm`-pitch clamp-on test clip (`0.5 mm` flat contacts landing `~2 mm` from the edge). Eight `0.6 × 3.2 mm` pads run from `0.3 mm` to `3.5 mm` in from the board edge. Pads 1–6 are `3V3, GND, EN, IO9, RXD0, TXD0` (the v1 `J_PROG` order); positions 7–8 are spare copper with no net, so all the clip's contacts land on a pad. Place it on a board edge (origin on the edge) and keep the underside opposite it clear (`B.CrtYd`) for the clip's other jaw. Silkscreen bars at both ends of the row help line the clip up. Flash with the board out of the case and powered through `J1`; leave the clip's 3V3 contact unconnected at the adapter.
-* **Local decoupling placement:** Place `C10` (`22 µF`) + `C18` (`100 nF`) directly at `U4` pin 3 (`3V3`), and `C21` (`100 nF`) + `C15` (`22 µF`) directly at `U3` pin 1 (`IN`). Give `Q2` (`BCP53-16`) tab (`VRES`) `≥ 1 cm²` copper pour.
+* **Routing:** `0.2 mm` signal and `0.6 mm` power tracks. `GND` is poured on both layers (`0.25 mm` clearance, thermal reliefs `0.3 mm` gap / `0.4 mm` spokes) and stitched with `0.6 / 0.3 mm` vias. `Q2`'s (`BCP53-16`) tab sits in a solid `VRES` pour of `≥ 1 cm²` for heat sinking. `C10` + `C18` sit at `U4` pin 3 (`3V3`), and `C21` + `C15` at `U3` pin 1 (`IN`). In both bucks, the input cap sits right across `VIN`/`GND`, the boot cap across `CB`/`SW`, and `SW` stays on the top layer. A QR code on the back silkscreen links to this repository.
+
+## Manufacturing (JLCPCB)
+
+1. **Generate the files:** in KiCad's PCB editor run **Fabrication Toolkit** (settings are in [`fabrication-toolkit-options.json`](fabrication-toolkit-options.json); *Auto translate* is off because the EasyEDA footprints already match JLCPCB's rotations). It writes `production/aircon-v2.zip` (Gerbers and drill files), `bom.csv` and `positions.csv`. CPL positions are relative to the aux origin (the case origin).
+2. **PCB order:** 2 layers, FR-4, **`1.2 mm`**, 1 oz copper, any colour, tented vias, *Remove Order Number* (the back has a QR code instead). The oval `NPTH` slots in `Edge.Cuts`/drill are routed by default; no extra options are needed. Surface finish: ENIG or OSP both work. With **OSP**, the unsoldered `J3` pads tarnish over time, so tin them thinly with an iron during assembly; solder within ~6 months of delivery, and use no-clean or rosin flux.
+3. **Assembly (Economic, top side):** upload `bom.csv` and `positions.csv`. Leave out **`J1`** and **`C2`–`C5`** (hand-soldered: the terminal block is on the bottom, and the caps lie in their slots). Check in the placement preview that `U4`'s antenna points at the top edge and that pin 1 of `U1`–`U3`, `Q1`–`Q3` and the polarity of `D1`, `D2` and `C11` match the silkscreen.
+4. **Hand assembly:** fit `C2`–`C5` (see above) and `J1` from the bottom. Over the case's back panel there are only `2.75 mm` below the board, so trim the `C3`–`C5` leads to `≤ 1.5 mm` below the board and flush-trim `J1`'s pins on the top side. Tin the `J3` pads if the board is OSP.
+5. **Mount:** print `flat_narrow_back_plate.stl` (or the `dome` variant), whose bosses have `Ø1.6 mm` pilot holes for the `M2 × 5` self-tappers. Seat the plug in the Kindle, push the board towards it within the slots, then tighten the screws.
 
 ## Importing LCSC / EasyEDA footprints & 3D models into KiCad
 
@@ -55,10 +66,12 @@ Any part on LCSC that has an EasyEDA footprint and 3D model (such as `C283546`, 
 pip install easyeda2kicad
 
 # Import symbol, footprint, and 3D model into a project-local library folder:
-easyeda2kicad --full --lcsc_id=C283546 --output v2/easyeda_lib/C283546
+easyeda2kicad --full --lcsc_id=C283546 --output v2/easyeda_lib
 ```
 
-Then add `v2/easyeda_lib/C283546.pretty` in KiCad under **Preferences → Manage Footprint Libraries → Project Specific Libraries** (using `${KIPRJMOD}/easyeda_lib/C283546.pretty`).
+This adds to `easyeda_lib.kicad_sym`, `easyeda_lib.pretty/` and `easyeda_lib.3dshapes/`, which the project's library tables already include.
+
+**Delete the `LCSC Part` property that `easyeda2kicad` adds** to the symbol and footprint (and to the footprint on the board, if it was placed before you deleted it). Fabrication Toolkit reads `LCSC Part` before the schematic's `JLCPCB Part #` field, so a stale one puts the wrong part number in the BOM.
 
 *Always verify imported EasyEDA footprints against the datasheet before ordering* — check pad numbering (e.g., renaming `C283546` shield pads `6`/`7` to `SH`), pin 1 orientation, drill diameters, and silkscreen/courtyard clearances.
 

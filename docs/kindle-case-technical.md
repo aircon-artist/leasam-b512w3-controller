@@ -44,7 +44,8 @@ In this design the Kindle lies directly on the back panel with no space behind i
 - **Screws:** two wall-box M3.5 screws (must be **flat countersunk** M3.5 × 0.6 on the non-dome variants and tightened just snug, since the left screw sits under the Kindle and a raised head would touch it) plus a third countersunk 4 mm (#8) plasterboard anchor screw 20 mm from the left edge.
 - **Cable hole:** 20.4 × 55 mm in the standard flat variant (10 × 55 mm in `narrow`), running from the Kindle's right edge to 8 mm short of the right-hand screw, with a 37 mm pocket (26.6 mm in `narrow`) to loop the 90° cable.
 - **Back panel:** 3 mm thick (4.2 mm for `dome`).
-- **Locating stops:** only 1.5 mm tall (`STOP_H`). They still catch the Kindle's edge, which lies on the panel, but let the v2 PCB (2.05 mm off the panel) pass over them.
+- **Locating stops:** only 1.5 mm tall (`STOP_H`). They still catch the Kindle's edge, which lies on the panel, but let the v2 PCB (2.75 mm off the panel) pass over them.
+- **v2 PCB bosses (`narrow` variants only):** three Ø5 × 2.75 mm bosses (`PCB_BOSSES`) at the v2 board's mounting slots H1–H3, each with a Ø1.6 × 4 mm pilot hole (`PCB_PILOT_D`, `PCB_PILOT_DEPTH`) for M2 × 5 self-tapping screws. `PCB_BOSS_H` sets the board's height and so lines the micro-USB plug up with the Kindle's port: change it if the test print shows the plug sitting high or low.
 - **Front plate:** hooks over a top rib and clips into two bottom catches. Fit by tilting ~4–10° to engage the top hook, then swinging the bottom in until it clicks.
 
 ![Section through the hook and a catch](../kindle-controller/case/flat_section.png)
@@ -58,4 +59,4 @@ python case.py
 python case_flat.py [narrow] [dome]
 ```
 
-Key parameters at the top of `case.py` / `case_flat.py`: `USB_FROM_TOP`, `TOP_STOP`, `BOTTOM_STOP`, `SCREEN_*`, `CLR`, `BUMP`, `GROOVE`, `POCKET`.
+Key parameters at the top of `case.py` / `case_flat.py`: `USB_FROM_TOP`, `TOP_STOP`, `BOTTOM_STOP`, `SCREEN_*`, `CLR`, `BUMP`, `GROOVE`, `POCKET`, `PCB_BOSSES`, `PCB_BOSS_H`.

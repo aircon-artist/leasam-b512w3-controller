@@ -1,5 +1,9 @@
 # Design changes
 
+## 2026-12-06: v2 single board routed
+
+The [v2 board](../v2/README.md) (controller and Kindle power on one `22 × 112 mm` PCB in the narrow flat Kindle case) is routed and DRC-clean, with JLCPCB BOM and placement files from the Fabrication Toolkit plugin. The narrow flat case's back plates gained three screw bosses with M2 pilot holes for it. It hasn't been built yet; the firmware changes it needs are listed in its README.
+
 ## 2026-11-10: parts chosen for JLCPCB
 
 Every part on both boards now has an LCSC/JLCPCB part number. Where the chosen part differed from the schematic value, the value was changed to match the part.

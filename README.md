@@ -29,6 +29,8 @@ The original wall pad connected over an in-wall cable to the aircon's **relay mo
 2. **Kindle power board** ([`replacement-board/`](replacement-board/)) — A tiny step-down board that sits behind the wall mount at the other end of the old in-wall cable. It converts the cable power into a safe, current-limited 5 V USB supply so the Kindle stays charged without drawing more current than the original wall pad did.
 3. **Kindle wall controller** ([`kindle-controller/`](kindle-controller/)) — Custom Rust software for a jailbroken Kindle Paperwhite 10th gen, paired with a 3D-printed wall case. It talks to Home Assistant over Wi-Fi to display local weather, room temperatures, and aircon controls on a crisp, glare-free e-ink screen.
 
+A **v2 single-board design** ([`v2/`](v2/)) combines the controller and the Kindle power board on one narrow PCB that sits beside the Kindle in its wall case and plugs straight into its micro-USB port. It's routed and ready to order, but not yet built or tested; see [`v2/README.md`](v2/README.md).
+
 Two **Home Assistant blueprints** ([`home-assistant-blueprints/`](home-assistant-blueprints/)) are also included: **Aircon rooms** forwards room temperature sensors to the ESP32 (required for Thermostat and Auto modes; Continuous mode works without it), and **Tablet charging** is an optional blueprint for cycling USB charging power (no longer necessary for the Kindle, as the Kindle firmware shuts off battery charging itself).
 
 ## Getting started
@@ -44,6 +46,7 @@ Each part has its own step-by-step setup guide:
 | Path | What's inside |
 |---|---|
 | [`replacement-board/`](replacement-board/) | KiCad designs for both PCBs, the ESP32 firmware (`firmware/`), and a 3D-printable cupboard enclosure (`case/`). |
+| [`v2/`](v2/) | KiCad design for the v2 single board (controller + Kindle power) that mounts in the Kindle wall case. |
 | [`kindle-controller/`](kindle-controller/) | Rust e-ink touch UI for a jailbroken Kindle Paperwhite, KUAL/autostart scripts, and the 3D-printable wall case (`case/`). |
 | [`home-assistant-blueprints/`](home-assistant-blueprints/) | Home Assistant blueprints for multi-room thermostat temperatures (and optional tablet charge limiting). |
 | [`docs/`](docs/) | Detailed reverse-engineering notes, schematics/power-budget deep dives, breadboard prototype guide, and design history. |

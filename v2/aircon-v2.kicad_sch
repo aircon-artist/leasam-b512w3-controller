@@ -4178,7 +4178,7 @@
 			(at 58.42 55.88 90)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Diode_SMD:D_SMB"
+		(property "Footprint" "easyeda_lib:SMB_L4.6-W3.6-LS5.3-RD"
 			(at 55.88 54.61 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -4270,7 +4270,7 @@
 			(at 76.2 55.88 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Resistor_SMD:R_1206_3216Metric"
+		(property "Footprint" "easyeda_lib:R1206"
 			(at 73.66 54.61 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -4319,7 +4319,7 @@
 			(at 76.2 72.39 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Package_TO_SOT_SMD:SOT-23"
+		(property "Footprint" "easyeda_lib:SOT-23_L2.9-W1.3-P1.90-LS2.4-BR"
 			(at 71.12 71.12 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -4419,7 +4419,7 @@
 			(at 63.5 78.74 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+		(property "Footprint" "easyeda_lib:R0603"
 			(at 60.96 77.47 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -4521,7 +4521,7 @@
 			(at 49.53 74.93 90)
 			(effects (font (size 1.27 1.27)))
 		)
-		(property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
+		(property "Footprint" "easyeda_lib:C0603"
 			(at 49.53 71.12 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -4564,7 +4564,7 @@
 			(at 36.83 74.93 90)
 			(effects (font (size 1.27 1.27)))
 		)
-		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+		(property "Footprint" "easyeda_lib:R0603"
 			(at 36.83 71.12 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -4660,7 +4660,7 @@
 			(at 107.95 55.88 0)
 			(effects (font (size 1.27 1.27)))
 		)
-		(property "Footprint" "Diode_SMD:D_SMA"
+		(property "Footprint" "easyeda_lib:SMA_L4.3-W2.6-LS5.2-RD"
 			(at 107.95 50.8 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -4703,7 +4703,7 @@
 			(at 125.73 54.61 90)
 			(effects (font (size 1.27 1.27)))
 		)
-		(property "Footprint" "Resistor_SMD:R_0805_2012Metric"
+		(property "Footprint" "easyeda_lib:R0805"
 			(at 125.73 50.8 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -4759,7 +4759,7 @@
 			(at 101.6 67.31 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Package_TO_SOT_SMD:SOT-23"
+		(property "Footprint" "easyeda_lib:SOT-23-3_L2.9-W1.3-P1.90-LS2.4-BR"
 			(at 119.38 66.04 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -4815,7 +4815,7 @@
 			(at 144.78 62.23 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Package_TO_SOT_SMD:SOT-223-3_TabPin2"
+		(property "Footprint" "easyeda_lib:SOT-223-3_L6.5-W3.4-P2.30-LS7.0-BR"
 			(at 140.97 66.04 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -4908,7 +4908,7 @@
 			(at 130.81 83.82 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+		(property "Footprint" "easyeda_lib:R0603"
 			(at 128.27 82.55 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -5123,7 +5123,7 @@
 			(at 160.02 66.04 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Capacitor_THT:CP_Radial_D6.3mm_P2.50mm"
+		(property "Footprint" "easyeda_lib:CAP-TH_BD6.3-P2.50-D0.6-FD-H11.0"
 			(at 157.48 66.04 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -5220,7 +5220,7 @@
 			(at 172.72 66.04 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Capacitor_THT:CP_Radial_D6.3mm_P2.50mm"
+		(property "Footprint" "easyeda_lib:CAP-TH_BD6.3-P2.50-D0.6-FD-H11.0"
 			(at 170.18 66.04 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -5317,7 +5317,7 @@
 			(at 185.42 66.04 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Capacitor_THT:CP_Radial_D6.3mm_P2.50mm"
+		(property "Footprint" "easyeda_lib:CAP-TH_BD6.3-P2.50-D0.6-FD-H11.0"
 			(at 182.88 66.04 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -5414,7 +5414,7 @@
 			(at 198.12 66.04 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Capacitor_THT:CP_Radial_D6.3mm_P2.50mm"
+		(property "Footprint" "easyeda_lib:CAP-TH_BD6.3-P2.50-D0.6-FD-H11.0"
 			(at 195.58 66.04 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -5511,7 +5511,7 @@
 			(at 212.09 63.5 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+		(property "Footprint" "easyeda_lib:R0603"
 			(at 209.55 62.23 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -5554,7 +5554,7 @@
 			(at 212.09 76.2 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+		(property "Footprint" "easyeda_lib:R0603"
 			(at 209.55 74.93 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -5675,7 +5675,7 @@
 			(at 226.06 63.5 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+		(property "Footprint" "easyeda_lib:R0603"
 			(at 223.52 62.23 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -5718,7 +5718,7 @@
 			(at 226.06 76.2 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+		(property "Footprint" "easyeda_lib:R0603"
 			(at 223.52 74.93 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -5761,7 +5761,7 @@
 			(at 236.22 76.2 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
+		(property "Footprint" "easyeda_lib:C0603"
 			(at 233.68 74.93 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -5960,7 +5960,7 @@
 			(at 276.86 52.07 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Package_TO_SOT_SMD:SOT-23-6"
+		(property "Footprint" "easyeda_lib:SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BR"
 			(at 287.02 60.96 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -6055,7 +6055,7 @@
 			(at 269.24 67.31 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Capacitor_SMD:C_1206_3216Metric"
+		(property "Footprint" "easyeda_lib:C1206"
 			(at 266.7 66.04 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -6208,7 +6208,7 @@
 			(at 309.88 52.07 90)
 			(effects (font (size 1.27 1.27)))
 		)
-		(property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
+		(property "Footprint" "easyeda_lib:C0603"
 			(at 309.88 55.88 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -6266,7 +6266,7 @@
 			(at 326.39 66.04 90)
 			(effects (font (size 1.27 1.27)))
 		)
-		(property "Footprint" "Inductor_SMD:L_Bourns-SRN4018"
+		(property "Footprint" "easyeda_lib:IND-SMD_L4.0-W4.0_SRN4018TA"
 			(at 326.39 60.96 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -6425,7 +6425,7 @@
 			(at 345.44 69.85 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+		(property "Footprint" "easyeda_lib:R0603"
 			(at 342.9 68.58 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -6468,7 +6468,7 @@
 			(at 345.44 83.82 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+		(property "Footprint" "easyeda_lib:R0603"
 			(at 342.9 82.55 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -6599,7 +6599,7 @@
 			(at 363.22 71.12 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Capacitor_SMD:C_0805_2012Metric"
+		(property "Footprint" "easyeda_lib:C0805"
 			(at 360.68 71.12 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -6696,7 +6696,7 @@
 			(at 377.19 71.12 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Capacitor_SMD:C_0805_2012Metric"
+		(property "Footprint" "easyeda_lib:C0805"
 			(at 374.65 71.12 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -6793,7 +6793,7 @@
 			(at 391.16 71.12 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Capacitor_Tantalum_SMD:CP_EIA-3528-21_Kemet-B"
+		(property "Footprint" "easyeda_lib:CAP-SMD_L3.5-W2.8"
 			(at 388.62 71.12 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -6920,7 +6920,7 @@
 			(at 45.72 146.05 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Package_TO_SOT_SMD:SOT-23-6"
+		(property "Footprint" "easyeda_lib:SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BR"
 			(at 55.88 154.94 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -7015,7 +7015,7 @@
 			(at 38.1 161.29 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Capacitor_SMD:C_1206_3216Metric"
+		(property "Footprint" "easyeda_lib:C1206"
 			(at 35.56 160.02 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -7168,7 +7168,7 @@
 			(at 78.74 146.05 90)
 			(effects (font (size 1.27 1.27)))
 		)
-		(property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
+		(property "Footprint" "easyeda_lib:C0603"
 			(at 78.74 149.86 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -7226,7 +7226,7 @@
 			(at 95.25 160.02 90)
 			(effects (font (size 1.27 1.27)))
 		)
-		(property "Footprint" "Inductor_SMD:L_Bourns-SRN4018"
+		(property "Footprint" "easyeda_lib:IND-SMD_L4.0-W4.0_SRN4018TA"
 			(at 95.25 154.94 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -7385,7 +7385,7 @@
 			(at 114.3 163.83 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+		(property "Footprint" "easyeda_lib:R0603"
 			(at 111.76 162.56 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -7428,7 +7428,7 @@
 			(at 114.3 177.8 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+		(property "Footprint" "easyeda_lib:R0603"
 			(at 111.76 176.53 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -7559,7 +7559,7 @@
 			(at 132.08 165.1 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Capacitor_SMD:C_0805_2012Metric"
+		(property "Footprint" "easyeda_lib:C0805"
 			(at 129.54 165.1 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -7656,7 +7656,7 @@
 			(at 147.32 165.1 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Capacitor_SMD:C_0805_2012Metric"
+		(property "Footprint" "easyeda_lib:C0805"
 			(at 144.78 165.1 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -7783,7 +7783,7 @@
 			(at 43.18 232.41 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+		(property "Footprint" "easyeda_lib:R0603"
 			(at 40.64 231.14 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -7893,7 +7893,7 @@
 			(at 59.69 243.84 90)
 			(effects (font (size 1.27 1.27)))
 		)
-		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+		(property "Footprint" "easyeda_lib:R0603"
 			(at 59.69 238.76 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -7949,7 +7949,7 @@
 			(at 73.66 246.38 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+		(property "Footprint" "easyeda_lib:R0603"
 			(at 71.12 245.11 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -7992,7 +7992,7 @@
 			(at 86.36 246.38 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
+		(property "Footprint" "easyeda_lib:C0603"
 			(at 83.82 245.11 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -8173,7 +8173,7 @@
 			(at 193.04 143.51 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Package_TO_SOT_SMD:SOT-23-6"
+		(property "Footprint" "easyeda_lib:SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BR"
 			(at 200.66 154.94 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -8268,7 +8268,7 @@
 			(at 182.88 158.75 0)
 			(effects (font (size 1.27 1.27)) (justify right))
 		)
-		(property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
+		(property "Footprint" "easyeda_lib:C0603"
 			(at 186.69 157.48 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -8388,7 +8388,7 @@
 			(at 181.61 179.07 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+		(property "Footprint" "easyeda_lib:R0603"
 			(at 179.07 177.8 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -8528,7 +8528,7 @@
 			(at 205.74 177.8 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+		(property "Footprint" "easyeda_lib:R0603"
 			(at 203.2 176.53 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -8632,7 +8632,7 @@
 			(at 252.73 146.05 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Connector_USB:USB_Micro-B_HRO_U-G-M5WS-W-01"
+		(property "Footprint" "easyeda_lib:MICRO-USB-SMD_U-G-M5WS-W-01"
 			(at 259.08 154.94 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -8692,7 +8692,7 @@
 			(at 241.3 161.29 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Capacitor_SMD:C_0805_2012Metric"
+		(property "Footprint" "easyeda_lib:C0805"
 			(at 238.76 160.02 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -8789,7 +8789,7 @@
 			(at 231.14 172.72 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+		(property "Footprint" "easyeda_lib:R0603"
 			(at 228.6 171.45 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -8832,7 +8832,7 @@
 			(at 231.14 187.96 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+		(property "Footprint" "easyeda_lib:R0603"
 			(at 228.6 186.69 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -8875,7 +8875,7 @@
 			(at 246.38 187.96 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
+		(property "Footprint" "easyeda_lib:C0603"
 			(at 243.84 186.69 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -9327,7 +9327,7 @@
 			(at 368.3 151.13 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
+		(property "Footprint" "easyeda_lib:C0603"
 			(at 365.76 149.86 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -9472,7 +9472,7 @@
 			(at 332.74 152.4 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+		(property "Footprint" "easyeda_lib:R0603"
 			(at 330.2 151.13 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -9569,7 +9569,7 @@
 			(at 322.58 179.07 0)
 			(effects (font (size 1.27 1.27)) (justify left))
 		)
-		(property "Footprint" "Capacitor_SMD:C_0603_1608Metric"
+		(property "Footprint" "easyeda_lib:C0603"
 			(at 320.04 177.8 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -9943,7 +9943,7 @@
 			(at 379.73 182.88 90)
 			(effects (font (size 1.27 1.27)))
 		)
-		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+		(property "Footprint" "easyeda_lib:R0603"
 			(at 379.73 180.34 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))
@@ -9986,7 +9986,7 @@
 			(at 379.73 191.77 90)
 			(effects (font (size 1.27 1.27)))
 		)
-		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+		(property "Footprint" "easyeda_lib:R0603"
 			(at 379.73 189.23 0)
 			(hide yes)
 			(effects (font (size 1.27 1.27)))

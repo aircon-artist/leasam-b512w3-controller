@@ -2,7 +2,9 @@
 
 Handoff spec for updating the v2 schematic, netlist, designator list and docs, plus an outline of the firmware work that goes with it.
 
-> **Status (2026-12-07):** the schematic, netlist, designators list, BOM and docs are updated, with these differences: the USBLC6-2SC6 (`U5`) and the not-fitted caps (`C22`/`C23`) were left out; the connector-side nets are named `J2_DN`/`J2_DP` (not `USB_DN_CONN`/`USB_DP_CONN`); and `JP1`, an open solder jumper between `J2_DN` and `J2_DP`, was added as a fallback to restore the DCP short. `R24`/`R25` are fitted as `0 Ω` (`C21189`). 35 nets in total. The PCB hasn't been re-laid out for the S3 yet.
+> **Status (2026-12-07):** the schematic, netlist, designators list, BOM and docs are updated, with these differences: the USBLC6-2SC6 (`U5`) and the not-fitted caps (`C22`/`C23`) were left out; the connector-side nets are named `J2_DN`/`J2_DP` (not `USB_DN_CONN`/`USB_DP_CONN`); and `JP1`, an open solder jumper between `J2_DN` and `J2_DP`, was added as a fallback to restore the DCP short. `R24`/`R25` are fitted as `0 Ω` (`C21189`). 35 nets in total. The PCB has since been re-placed and routed for the S3. `J3`'s pins were then reordered to `3V3, GND, BOOT, TXD0, RXD0, EN`; the tables below show the new `J3` pins.
+>
+> **Software (2026-12-07):** implemented, with a wider scope than section 4 below: the Kindle no longer talks to Home Assistant at all and gets everything (state, rooms, weather) over the link. See [`esp32-firmware/README.md`](../esp32-firmware/README.md) and [`docs/kindle-controller-technical.md`](../docs/kindle-controller-technical.md). Sections 3–4 are kept as the original plan. Not yet tried on hardware.
 
 ## Goal and decisions
 
@@ -58,10 +60,10 @@ All other parts are unchanged, including `R17`/`C19` (EN RC, 10 kΩ/1 µF, which
 |---|---|---|---|
 | 3V3 | 3 | **3** | |
 | GND | 1, 2, 11, 14, 36–53 | **1, 2, 42, 43, 46–65** | 46–65 includes the centre pad |
-| EN_ESP | 8 (EN) | **45 (EN)** | R17 pull-up, C19 to GND, J3.3 |
-| BOOT | 23 (IO9) | **4 (IO0)** | J3.4. R18 10k pull-up to 3V3 (moved, see 1.4) |
+| EN_ESP | 8 (EN) | **45 (EN)** | R17 pull-up, C19 to GND, J3.6 |
+| BOOT | 23 (IO9) | **4 (IO0)** | J3.3. R18 10k pull-up to 3V3 (moved, see 1.4) |
 | RXD0 | 30 (IO20) | **40 (RXD0 / GPIO44)** | J3.5 |
-| TXD0 | 31 (IO21) | **39 (TXD0 / GPIO43)** | J3.6 |
+| TXD0 | 31 (IO21) | **39 (TXD0 / GPIO43)** | J3.4 |
 | VBUS_SENSE | 13 (IO1) | **5 (IO1, ADC1_CH0)** | |
 | AUX_SENSE | 12 (IO0) | **6 (IO2, ADC1_CH1)** | |
 | VSENSE | 6 (IO3) | **8 (IO4, ADC1_CH3)** | IO3 skipped because it's the JTAG-source strap |
@@ -91,10 +93,10 @@ All three analogue inputs stay on ADC1 (GPIO1–10), which works while Wi-Fi is 
 | USB_DP (new) | R25.2, U4.24 |
 | VBUS (changed) | C16.1, J2.1, R22.1, U3.6, **U5.5** |
 | GND (changed) | add **U5.2, C22.2, C23.2**. U4 GND pins become 1, 2, 42, 43, 46–65 |
-| BOOT (changed) | J3.4, **U4.4**, **R18.1** |
+| BOOT (changed) | J3.3, **U4.4**, **R18.1** |
 | 3V3 (changed) | R18.2 stays; **R19.2 removed**; U4.3 |
-| EN_ESP (changed) | C19.1, J3.3, R17.2, **U4.45** |
-| RXD0 / TXD0 (changed) | J3.5, **U4.40** / J3.6, **U4.39** |
+| EN_ESP (changed) | C19.1, J3.6, R17.2, **U4.45** |
+| RXD0 / TXD0 (changed) | J3.5, **U4.40** / J3.4, **U4.39** |
 | VBUS_SENSE (changed) | C20.1, R22.2, R23.1, **U4.5** |
 | AUX_SENSE (changed) | C17.1, R20.2, R21.1, **U4.6** |
 | VSENSE (changed) | C6.1, R10.1, R9.2, **U4.8** |

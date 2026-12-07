@@ -2,7 +2,7 @@
 	(version 20240108)
 	(generator "pcbnew")
 	(layer "F.Cu")
-	(descr "Edge programming pads for an 8-contact, 1.00 mm pitch clamp-on test clip (0.5 mm flat contacts landing ~2 mm from the edge). Origin on the board edge; pads run into the board (+Y). Pads 1-6: 3V3, GND, EN, IO9, RXD0, TXD0; positions 7-8 are spare. Keep the board underside opposite the pads clear for the clip's other jaw.")
+	(descr "Edge programming pads for an 8-contact, 1.00 mm pitch clamp-on test clip (0.5 mm flat contacts landing ~2 mm from the edge). Origin on the board edge; pads run into the board (+Y). Pads 1-6 in aircon-v2: 3V3, GND, BOOT, TXD0, RXD0, EN; positions 7-8 are spare. Keep the board underside opposite the pads clear for the clip's other jaw.")
 	(tags "programming test clip edge pads 1.00mm")
 	(attr smd exclude_from_bom)
 	(property "Reference" "REF**" (at 0 5.10 0) (layer "F.SilkS") (uuid "5208b90a-f685-4f19-9873-376350a2500f")

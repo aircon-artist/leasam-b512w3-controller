@@ -70,7 +70,60 @@
         }
       },
       "diff_pair_dimensions": [],
-      "drc_exclusions": [],
+      "drc_exclusions": [
+        [
+          "clearance|130200000|71994347|1e9f9c8d-9081-4958-b343-ec8cca027cd4|43b54092-bb1d-4168-b21e-6bb333fef143",
+          ""
+        ],
+        [
+          "clearance|131500000|83500000|43b54092-bb1d-4168-b21e-6bb333fef143|e5eae60c-09ad-45ad-a7ff-595788b61a7e",
+          ""
+        ],
+        [
+          "clearance|133000000|71800000|3515ace1-cc47-46a4-9602-19af72eba673|43b54092-bb1d-4168-b21e-6bb333fef143",
+          ""
+        ],
+        [
+          "clearance|136187879|82200000|43b54092-bb1d-4168-b21e-6bb333fef143|f4114dc6-590d-4309-81ce-4e568da6e8b6",
+          ""
+        ],
+        [
+          "clearance|136250000|76000000|2e4ee0d4-b8fb-4cfe-8548-262eb12ccaf8|43b54092-bb1d-4168-b21e-6bb333fef143",
+          ""
+        ],
+        [
+          "clearance|136600000|81200000|0819dfe8-917c-40ee-b6ce-3b1209e04316|43b54092-bb1d-4168-b21e-6bb333fef143",
+          ""
+        ],
+        [
+          "clearance|137109091|79169697|43b54092-bb1d-4168-b21e-6bb333fef143|7a866adf-aa86-409b-96df-c7bde91bd220",
+          ""
+        ],
+        [
+          "clearance|139412121|77400000|43b54092-bb1d-4168-b21e-6bb333fef143|b3925960-a77b-4488-8021-3526e1557952",
+          ""
+        ],
+        [
+          "clearance|139412121|84000000|43b54092-bb1d-4168-b21e-6bb333fef143|839dbf5a-df6b-409b-b475-3fa3cbfbff4e",
+          ""
+        ],
+        [
+          "clearance|140333333|72600000|43b54092-bb1d-4168-b21e-6bb333fef143|e27abfde-4add-4d5f-960b-8c95c8565230",
+          ""
+        ],
+        [
+          "clearance|140793939|72600000|43b54092-bb1d-4168-b21e-6bb333fef143|7157dbe9-7ada-4e01-aebd-dd47bd5e0876",
+          ""
+        ],
+        [
+          "clearance|141947535|80599725|06b0bb07-bea4-4604-924b-f9768db68a0b|43b54092-bb1d-4168-b21e-6bb333fef143",
+          ""
+        ],
+        [
+          "clearance|142000000|79169697|43b54092-bb1d-4168-b21e-6bb333fef143|eb5d5c25-b1c6-40ae-a7c0-0e8a2e410d66",
+          ""
+        ]
+      ],
       "meta": {
         "version": 2
       },
@@ -243,7 +296,7 @@
       "internal_id": "",
       "mfg": "",
       "mpn": "",
-      "sch_revision": ""
+      "sch_revision": "v2.0"
     },
     "layer_pairs": [],
     "layer_presets": [],
@@ -783,7 +836,7 @@
       {
         "filename": "aircon-v2.kicad_sch",
         "name": "aircon-v2",
-        "uuid": "00000000-0000-0000-0000-000000000000"
+        "uuid": "b8940c95-e620-5aeb-8980-c522ab23902a"
       }
     ],
     "used_designators": "",
@@ -791,8 +844,8 @@
   },
   "sheets": [
     [
-      "67b45fef-a3ef-4226-9ffb-8c5e85aeed56",
-      "aircon-esp32-board"
+      "b8940c95-e620-5aeb-8980-c522ab23902a",
+      "aircon-v2"
     ]
   ],
   "text_variables": {},

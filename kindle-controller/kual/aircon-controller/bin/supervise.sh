@@ -17,6 +17,10 @@ PIDFILE=/tmp/aircon-wall-controller.pid
 echo $$ > "$PIDFILE"
 CHILD=""
 
+# The USB link to the aircon board. The controller keeps retrying /dev/ttyGS0, so a
+# failure here is logged but doesn't stop it starting.
+/bin/sh "$DIR/bin/usb-gadget.sh" up >>"$LOG" 2>&1
+
 restore() {
     "$BIN" --config "$CONFIG" --restore-framework >>"$LOG" 2>&1
 }

@@ -22,6 +22,9 @@
 //! adaptive limit is turned back on. VBUS then falls away, and the driver sees the unplug
 //! and sets its own limit again.
 //!
+//! While the controller has paused charging (see `tablet::ChargePause`), the charger is
+//! suspended on purpose, so the stuck check is skipped.
+//!
 //! Register map: `include/linux/mfd/bd71827.h` and `drivers/power/bd71827-power.c` in the
 //! Kindle (rex) kernel. Registers are read and written through the driver's own
 //! `registers` sysfs file.
@@ -36,6 +39,7 @@ const REG_SYS_INIT: u8 = 0x38;
 const REG_CHG_STATE: u8 = 0x39;
 const REG_DCIN_STAT: u8 = 0x3C;
 const REG_DCIN_SET: u8 = 0x42;
+const REG_CHG_SET1: u8 = 0x47;
 
 /// SYS_INIT: holding this resets the charger (the driver holds it for 10 ms).
 const CHGRST: u8 = 0x02;
@@ -48,6 +52,8 @@ const CHG_STATE_SUSPEND: u8 = 0x00;
 const DCIN_SET_FIXED_100MA: u8 = 0x81;
 /// DCIN_SET: adaptive input limit on.
 const DCIN_ILIM_EN: u8 = 0x40;
+/// CHG_SET1: charging enabled.
+const CHG_EN: u8 = 0x01;
 
 /// Below this (µV) with the fix in place, the cable has been unplugged: the board holds
 /// VBUS at about 5.0 V at 100 mA, and the battery back-feeds it at about 3.8 V.
@@ -71,15 +77,15 @@ enum Action {
 }
 
 impl ChargeGuard {
-    /// Call about once a minute.
-    pub fn check(&mut self) {
+    /// Call about once a minute. `paused`: charging is paused on purpose.
+    pub fn check(&mut self, paused: bool) {
         let Some(regs) = std::fs::read_to_string(REGISTERS).ok().map(|t| Registers::parse(&t)) else {
             return; // not a BD71827 Kindle (or not running on the Kindle at all)
         };
         let capacity = std::fs::read_to_string(CAPACITY).ok().and_then(|c| c.trim().parse::<u8>().ok());
         let vbus_uv = std::fs::read_to_string(VBUS).ok().and_then(|v| v.trim().parse::<u32>().ok());
         let set = regs.get(REG_DCIN_SET).unwrap_or(0);
-        let result = match self.update(&regs, capacity, vbus_uv) {
+        let result = match self.update(&regs, capacity, vbus_uv, paused) {
             Action::None => return,
             Action::Fix => {
                 info!("charger suspended with power present (DCIN_SET 0x{set:02X}): setting a fixed 100 mA input limit");
@@ -99,7 +105,7 @@ impl ChargeGuard {
     }
 
     /// What to do now, given this check's readings.
-    fn update(&mut self, regs: &Registers, capacity: Option<u8>, vbus_uv: Option<u32>) -> Action {
+    fn update(&mut self, regs: &Registers, capacity: Option<u8>, vbus_uv: Option<u32>, paused: bool) -> Action {
         let set = regs.get(REG_DCIN_SET);
         if set == Some(DCIN_SET_FIXED_100MA) {
             // The fix is in place. If it's still suspended with power present, something
@@ -115,7 +121,8 @@ impl ChargeGuard {
             (regs.get(REG_DCIN_STAT), regs.get(REG_CHG_STATE)),
             (Some(dcin), Some(CHG_STATE_SUSPEND)) if dcin & DCIN_DET != 0
         ) && set.is_some()
-            && capacity.is_none_or(|c| c < 100);
+            && capacity.is_none_or(|c| c < 100)
+            && !paused;
         self.stuck = if stuck { self.stuck.saturating_add(1) } else { 0 };
         if self.stuck >= STUCK_CHECKS {
             self.stuck = 0;
@@ -131,6 +138,18 @@ fn apply_fix() -> std::io::Result<()> {
     write_reg(REG_SYS_INIT, CHGRST)?;
     std::thread::sleep(std::time::Duration::from_millis(10));
     write_reg(REG_SYS_INIT, 0)
+}
+
+/// Turns charging on or off (the charger keeps powering the Kindle from USB either way).
+/// Does nothing where there's no BD71827.
+pub fn set_charging_enabled(on: bool) -> std::io::Result<()> {
+    let Ok(text) = std::fs::read_to_string(REGISTERS) else { return Ok(()) };
+    let Some(v) = Registers::parse(&text).get(REG_CHG_SET1) else { return Ok(()) };
+    let want = if on { v | CHG_EN } else { v & !CHG_EN };
+    if want == v {
+        return Ok(());
+    }
+    write_reg(REG_CHG_SET1, want)
 }
 
 fn write_reg(reg: u8, value: u8) -> std::io::Result<()> {
@@ -185,20 +204,20 @@ mod tests {
         // What the Kindle showed on the tablet board: power present, suspended, 900 mA adaptive.
         let stuck = regs(0x00, 0x05, 0xD1);
         let mut g = ChargeGuard::default();
-        assert_eq!(g.update(&stuck, Some(42), BOARD_UV), Action::None);
-        assert_eq!(g.update(&stuck, Some(42), BOARD_UV), Action::Fix);
+        assert_eq!(g.update(&stuck, Some(42), BOARD_UV, false), Action::None);
+        assert_eq!(g.update(&stuck, Some(42), BOARD_UV, false), Action::Fix);
         // Counting starts again afterwards.
-        assert_eq!(g.update(&stuck, Some(42), BOARD_UV), Action::None);
+        assert_eq!(g.update(&stuck, Some(42), BOARD_UV, false), Action::None);
     }
 
     #[test]
     fn a_charging_reading_in_between_starts_the_count_again() {
         let stuck = regs(0x00, 0x05, 0xD1);
         let mut g = ChargeGuard::default();
-        assert_eq!(g.update(&stuck, Some(42), BOARD_UV), Action::None);
-        assert_eq!(g.update(&regs(0x03, 0x01, 0xC8), Some(42), BOARD_UV), Action::None);
-        assert_eq!(g.update(&stuck, Some(42), BOARD_UV), Action::None);
-        assert_eq!(g.update(&stuck, Some(42), BOARD_UV), Action::Fix);
+        assert_eq!(g.update(&stuck, Some(42), BOARD_UV, false), Action::None);
+        assert_eq!(g.update(&regs(0x03, 0x01, 0xC8), Some(42), BOARD_UV, false), Action::None);
+        assert_eq!(g.update(&stuck, Some(42), BOARD_UV, false), Action::None);
+        assert_eq!(g.update(&stuck, Some(42), BOARD_UV, false), Action::Fix);
     }
 
     #[test]
@@ -206,15 +225,15 @@ mod tests {
         let mut g = ChargeGuard::default();
         for _ in 0..5 {
             // Fast charging on a PC port.
-            assert_eq!(g.update(&regs(0x03, 0x01, 0xC8), Some(42), Some(4_590_000)), Action::None);
+            assert_eq!(g.update(&regs(0x03, 0x01, 0xC8), Some(42), Some(4_590_000), false), Action::None);
             // Unplugged.
-            assert_eq!(g.update(&regs(0x00, 0x00, 0xC8), Some(42), Some(25_000)), Action::None);
+            assert_eq!(g.update(&regs(0x00, 0x00, 0xC8), Some(42), Some(25_000), false), Action::None);
             // Full.
-            assert_eq!(g.update(&regs(0x00, 0x05, 0xD1), Some(100), BOARD_UV), Action::None);
+            assert_eq!(g.update(&regs(0x00, 0x05, 0xD1), Some(100), BOARD_UV, false), Action::None);
             // Fix applied and charging from the board.
-            assert_eq!(g.update(&regs(0x03, 0x01, 0x81), Some(42), Some(5_000_000)), Action::None);
+            assert_eq!(g.update(&regs(0x03, 0x01, 0x81), Some(42), Some(5_000_000), false), Action::None);
             // Fix applied but still suspended: don't keep resetting the charger.
-            assert_eq!(g.update(&regs(0x00, 0x05, 0x81), Some(42), BOARD_UV), Action::None);
+            assert_eq!(g.update(&regs(0x00, 0x05, 0x81), Some(42), BOARD_UV, false), Action::None);
         }
     }
 
@@ -224,16 +243,25 @@ mod tests {
         // its own USB port at 3.8 V, so it still looked plugged in and charging.
         let back_fed = regs(0x03, 0x03, 0x81);
         let mut g = ChargeGuard::default();
-        assert_eq!(g.update(&back_fed, Some(45), Some(3_805_000)), Action::Undo);
+        assert_eq!(g.update(&back_fed, Some(45), Some(3_805_000), false), Action::Undo);
         // No VBUS reading: leave it.
-        assert_eq!(g.update(&back_fed, Some(45), None), Action::None);
+        assert_eq!(g.update(&back_fed, Some(45), None, false), Action::None);
+    }
+
+    #[test]
+    fn a_paused_charger_is_left_alone() {
+        let suspended = regs(0x00, 0x05, 0xD1);
+        let mut g = ChargeGuard::default();
+        for _ in 0..3 {
+            assert_eq!(g.update(&suspended, Some(76), BOARD_UV, true), Action::None);
+        }
     }
 
     #[test]
     fn missing_registers_do_nothing() {
         let mut g = ChargeGuard::default();
         let empty = Registers::parse("");
-        assert_eq!(g.update(&empty, None, None), Action::None);
-        assert_eq!(g.update(&empty, None, None), Action::None);
+        assert_eq!(g.update(&empty, None, None, false), Action::None);
+        assert_eq!(g.update(&empty, None, None, false), Action::None);
     }
 }

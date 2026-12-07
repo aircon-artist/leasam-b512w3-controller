@@ -1,43 +1,37 @@
 //! Screens and touch handling.
 //!
-//! `App` decides what's on screen: a "Starting up" screen while Wi-Fi and HA connect, a
-//! full-screen error while HA is unreachable, or the dashboard (weather, rooms and the
-//! aircon panel). A ⋮ button in the top-right corner opens a dropdown menu for the
-//! backlight, exiting and rebooting.
+//! `App` decides what's on screen: a "Starting up" screen until the aircon board first
+//! answers over USB, a full-screen error while the link is down, or the dashboard (weather,
+//! rooms and the aircon panel). A ⋮ button in the top-right corner opens a dropdown menu for
+//! the backlight, Wi-Fi, exiting and rebooting.
 //!
-//! On starting, the "Starting up" screen stays up until HA is connected (or
-//! `STARTUP_TIMEOUT` passes), instead of the connection error that the first attempts would
-//! otherwise show while Wi-Fi connects.
-//!
-//! Taps change what's shown straight away ("optimistic" state) and send a service call; the
-//! optimistic state is dropped once HA reports the real one, or after a timeout.
+//! Everything shown comes from the board (`aircon_link::ToKindle`). Taps change what's shown
+//! straight away ("optimistic" state) and send a `Set`; the optimistic state is dropped
+//! once the board reports the real one, says no, or after a timeout.
 
 mod dashboard;
 pub mod draw;
 
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use aircon_link::{self as link, AirconState, Control, Room, TabletSettings, ToKindle, on_off};
 use anyhow::Result;
 use log::info;
-use serde_json::json;
 
 use crate::clock;
-use crate::config::{AirconConfig, DashboardConfig};
 use crate::display::canvas::{BLACK, Canvas, Rect, WHITE};
 use crate::display::font::{Fonts, Weight};
 use crate::display::icons::{self, Icon};
 use crate::display::{Display, Update};
-use crate::ha::entities::{self, EntityMap, Room};
-use crate::ha::{ForecastHour, HaEvent, History, ServiceCall};
 use crate::input::TouchEvent;
 use draw::{DARK_GRAY, centred_baseline};
 
 /// Something the UI wants done outside itself.
 #[derive(Debug, PartialEq)]
 pub enum UiAction {
-    Call(ServiceCall),
+    /// Send the board a `Set`.
+    Set { id: u32, key: Control, value: String },
     SetBacklight(bool),
     Exit,
     Reboot,
@@ -53,32 +47,33 @@ const MENU_BUTTON: Rect = Rect::new(RAIL_X + 8, MARGIN, 88, 88);
 const MENU_W: i32 = 480;
 const MENU_ITEM_H: i32 = 110;
 const NOTICE_H: i32 = 90;
-/// Give up on optimistic state if HA never confirms it.
+/// Give up on optimistic state if the board never confirms it.
 const PENDING_TIMEOUT: Duration = Duration::from_secs(8);
 const NOTICE_TIMEOUT: Duration = Duration::from_secs(10);
 const MENU_TIMEOUT: Duration = Duration::from_secs(30);
-/// On starting, how long to show the "Starting up" screen before admitting HA can't be
-/// reached. Wi-Fi takes about 20 s to connect at boot on the PW4.
+/// On starting, how long to show the "Starting up" screen before admitting the board can't
+/// be reached. It may be setting the USB gadget up, or power-cycling the tablet output.
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
 /// How much room-temperature history the sparklines show.
 pub const HISTORY_WINDOW: Duration = Duration::from_secs(3600);
 
 enum Screen {
-    Disconnected { reason: String, attempt: u32, retry_at: Instant },
-    /// Just started: waiting for Wi-Fi, then HA. Connection failures meanwhile are kept in
-    /// `failure`, to show if it gives up.
-    Starting { since: Instant, wifi_up: bool, failure: Option<(String, u32, Instant)> },
+    /// Lost the board at this Unix time.
+    Disconnected { since: f64 },
+    /// Just started: waiting for the board.
+    Starting { since: Instant },
     Dashboard,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MenuItem {
     Backlight,
+    Wifi,
     Exit,
     Reboot,
 }
 
-const MENU_ITEMS: [MenuItem; 3] = [MenuItem::Backlight, MenuItem::Exit, MenuItem::Reboot];
+const MENU_ITEMS: [MenuItem; 4] = [MenuItem::Backlight, MenuItem::Wifi, MenuItem::Exit, MenuItem::Reboot];
 
 struct Menu {
     opened: Instant,
@@ -89,8 +84,8 @@ struct Menu {
 /// What a tap on a hit region does.
 #[derive(Clone, Debug, PartialEq)]
 enum Tap {
-    /// Set `entity` to `desired` with this service call, showing `desired` meanwhile.
-    Set { entity: String, desired: String, call: ServiceCall },
+    /// Set `key` to `desired`, showing `desired` meanwhile.
+    Set { key: Control, desired: String },
 }
 
 struct Hit {
@@ -98,27 +93,41 @@ struct Hit {
     tap: Tap,
 }
 
-/// A state we've asked HA for but not yet seen.
+/// A value we've asked the board for but not yet seen.
 struct Optimistic {
     desired: String,
     since: Instant,
+    id: u32,
+}
+
+/// One hour of the forecast.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ForecastHour {
+    /// Unix seconds.
+    pub time: f64,
+    pub temperature: Option<f64>,
+    /// mm in that hour.
+    pub precipitation: Option<f64>,
+    pub condition: String,
 }
 
 pub struct App {
-    dash: DashboardConfig,
-    aircon: AirconConfig,
     fonts: Fonts,
     canvas: Canvas,
     screen: Screen,
-    entities: Arc<EntityMap>,
-    forecast: Vec<ForecastHour>,
-    /// The aircon's rooms, from its Rooms entity. Kept while that's unavailable.
+    /// When the board last said anything.
+    last_msg: Option<Instant>,
+    state: Option<AirconState>,
     rooms: Vec<Room>,
-    /// Room sensor readings over the last hour.
-    history: History,
-    /// The lockout sensor's last value and when we received it, to count down locally.
+    /// When `rooms` arrived (Unix seconds): their history is in seconds before this.
+    rooms_at: f64,
+    weather: Option<(String, Option<f64>)>,
+    forecast: Vec<ForecastHour>,
+    tablet: Option<TabletSettings>,
+    /// The lockout's last value and when we received it, to count down locally.
     lockout: Option<(f64, f64)>,
-    optimistic: HashMap<String, Optimistic>,
+    optimistic: HashMap<Control, Optimistic>,
+    next_id: u32,
     hits: Vec<Hit>,
     notice: Option<(String, Instant)>,
     menu: Option<Menu>,
@@ -135,19 +144,21 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(dash: DashboardConfig, aircon: AirconConfig, fonts: Fonts, size: (i32, i32)) -> Self {
+    pub fn new(fonts: Fonts, size: (i32, i32)) -> Self {
         Self {
-            dash,
-            aircon,
             fonts,
             canvas: Canvas::new(size.0, size.1),
-            screen: Screen::Starting { since: Instant::now(), wifi_up: false, failure: None },
-            entities: Arc::new(EntityMap::new()),
-            forecast: Vec::new(),
+            screen: Screen::Starting { since: Instant::now() },
+            last_msg: None,
+            state: None,
             rooms: Vec::new(),
-            history: History::new(),
+            rooms_at: 0.0,
+            weather: None,
+            forecast: Vec::new(),
+            tablet: None,
             lockout: None,
             optimistic: HashMap::new(),
+            next_id: 1,
             hits: Vec::new(),
             notice: None,
             menu: None,
@@ -174,36 +185,25 @@ impl App {
         });
     }
 
-    /// Entities to keep up to date. The HA client adds the room sensors once it knows them.
-    pub fn entities_wanted(&self) -> Vec<String> {
-        let mut ids = self.aircon.ids().all();
-        ids.extend(self.dash.weather.iter().cloned());
-        ids.sort();
-        ids.dedup();
-        ids
+    /// Whether the board has said anything recently.
+    pub fn link_up(&self) -> bool {
+        self.last_msg.is_some_and(|t| t.elapsed() < link::LINK_TIMEOUT)
     }
 
-    fn room_sensors(&self) -> Vec<String> {
-        self.rooms.iter().map(|r| r.sensor.clone()).collect()
+    /// The board's settings for the tablet, once it has sent them.
+    pub fn tablet(&self) -> Option<TabletSettings> {
+        self.tablet
     }
 
-    /// `id`, if HA has that entity: controls for entities it doesn't have aren't shown.
-    fn in_ha(&self, id: &Option<String>) -> Option<String> {
-        id.as_ref().filter(|id| self.entities.contains_key(*id)).cloned()
-    }
-
-    /// Whether the aircon reports no condenser-water flow (its no-flow binary sensor is on),
-    /// so the firmware is keeping the whole unit off. Missing, unavailable or unknown
-    /// counts as no error: older firmware doesn't have the entity.
+    /// Whether the aircon reports no condenser-water flow, so the firmware is keeping the
+    /// whole unit off.
     fn no_flow(&self) -> bool {
-        self.aircon.no_flow.as_ref().and_then(|id| self.entities.get(id)).is_some_and(|s| s.state == "on")
+        self.state.as_ref().is_some_and(|s| s.no_flow)
     }
 
     /// Why the thermostat has switched the unit off, e.g. "at set point".
     fn idle_reason(&self) -> Option<String> {
-        let id = self.aircon.thermostat_status.as_ref()?;
-        let status = &self.entities.get(id)?.state;
-        status.strip_prefix("Idle: ").map(str::to_string)
+        self.state.as_ref()?.thermostat_status.strip_prefix("Idle: ").map(str::to_string)
     }
 
     pub fn set_backlight_state(&mut self, on: Option<bool>) {
@@ -215,17 +215,6 @@ impl App {
         }
     }
 
-    /// The Kindle reports a working network connection (again), or Wi-Fi was already
-    /// connected when we started.
-    pub fn set_network_up(&mut self) {
-        if let Screen::Starting { wifi_up, .. } = &mut self.screen
-            && !*wifi_up
-        {
-            *wifi_up = true;
-            self.invalidate(Update::Normal);
-        }
-    }
-
     pub fn set_battery(&mut self, percent: Option<u8>, charging: bool) {
         if self.battery != (percent, charging) {
             self.battery = (percent, charging);
@@ -233,108 +222,87 @@ impl App {
         }
     }
 
-    /// The state to show: what we've asked for if HA hasn't caught up yet.
-    fn effective(&self, entity: &str) -> Option<&str> {
-        if let Some(o) = self.optimistic.get(entity) {
-            return Some(&o.desired);
+    /// The value to show: what we've asked for if the board hasn't caught up yet.
+    fn effective(&self, key: Control) -> Option<String> {
+        if let Some(o) = self.optimistic.get(&key) {
+            return Some(o.desired.clone());
         }
-        self.entities.get(entity).map(|s| s.state.as_str())
+        match key {
+            Control::TabletWifi => self.tablet.map(|t| on_off(t.wifi).to_string()),
+            _ => self.state.as_ref()?.value(key),
+        }
     }
 
-    pub fn on_ha_event(&mut self, event: HaEvent) {
-        match event {
-            HaEvent::Connected => {
-                info!("connected; showing the dashboard");
-                self.screen = Screen::Dashboard;
-                self.invalidate(Update::Full);
-            }
-            HaEvent::Disconnected { reason, attempt, retry_in } if matches!(self.screen, Screen::Starting { .. }) => {
-                // Expected while Wi-Fi connects: keep showing the "Starting up" screen for now.
-                if let Screen::Starting { failure, .. } = &mut self.screen {
-                    *failure = Some((reason, attempt, Instant::now() + retry_in));
+    fn is_on(&self, key: Control) -> bool {
+        self.effective(key).is_some_and(|v| v.eq_ignore_ascii_case("ON"))
+    }
+
+    pub fn on_link_message(&mut self, msg: ToKindle) {
+        self.last_msg = Some(Instant::now());
+        match msg {
+            ToKindle::Hello { proto, fw } => {
+                info!("aircon board firmware {fw}, protocol {proto}");
+                if proto != link::PROTOCOL_VERSION {
+                    self.notice = Some((format!("Aircon board speaks protocol {proto}, this controller {}", link::PROTOCOL_VERSION), Instant::now()));
                 }
-                self.optimistic.clear();
             }
-            HaEvent::Disconnected { reason, attempt, retry_in } => {
-                let changed_screen = !matches!(self.screen, Screen::Disconnected { .. });
-                self.screen = Screen::Disconnected { reason, attempt, retry_at: Instant::now() + retry_in };
-                self.optimistic.clear();
-                self.invalidate(if changed_screen { Update::Full } else { Update::Normal });
-            }
-            HaEvent::Aircon(ids) => {
-                let old = self.aircon.ids();
+            ToKindle::State(s) => {
                 let no_flow_before = self.no_flow();
-                if old != ids {
-                    info!("using aircon entities {ids:?}");
-                    for id in old.all() {
-                        self.optimistic.remove(&id);
-                    }
-                    if old.compressor_lockout != ids.compressor_lockout {
-                        self.lockout = None;
-                    }
-                    self.aircon.set_ids(ids);
-                    self.invalidate(Update::Normal);
-                    self.no_flow_changed(no_flow_before);
-                }
-            }
-            HaEvent::Entities(entities) => {
-                let now = clock::now();
-                let no_flow_before = self.no_flow();
-                if let Some(rooms) = entities::rooms(&entities, self.aircon.rooms.as_deref()) {
-                    self.rooms = rooms;
-                }
-                for sensor in self.room_sensors() {
-                    let new = entities.get(&sensor).and_then(|s| s.number());
-                    let old = self.entities.get(&sensor).and_then(|s| s.number());
-                    if let Some(v) = new.filter(|v| Some(*v) != old) {
-                        self.history.entry(sensor).or_default().push((now, v));
-                    }
-                }
-                if let Some(id) = &self.aircon.compressor_lockout {
-                    let new = entities.get(id).map(|s| (s.state.clone(), s.last_changed));
-                    let old = self.entities.get(id).map(|s| (s.state.clone(), s.last_changed));
-                    if new != old {
-                        self.lockout = entities.get(id).and_then(|s| s.number()).map(|v| (v, now));
-                    }
-                }
-                self.entities = entities;
-                let ents = &self.entities;
-                self.optimistic.retain(|id, o| match ents.get(id) {
-                    Some(s) => !same_state(&s.state, &o.desired),
+                let changed = self.state.as_ref().is_none_or(|old| !old.same_display(&s));
+                self.lockout = (s.lockout > 0).then(|| (f64::from(s.lockout), clock::now()));
+                self.state = Some(s);
+                let state = self.state.as_ref().unwrap();
+                self.optimistic.retain(|key, o| match state.value(*key) {
+                    Some(v) => !same_value(&v, &o.desired),
                     None => true,
                 });
-                self.trim_history();
-                if matches!(self.screen, Screen::Dashboard) {
+                if !matches!(self.screen, Screen::Dashboard) {
+                    info!("aircon board connected; showing the dashboard");
+                    self.screen = Screen::Dashboard;
+                    self.invalidate(Update::Full);
+                } else if changed {
                     self.invalidate(Update::Normal);
                 }
                 self.no_flow_changed(no_flow_before);
             }
-            HaEvent::ServiceCallFailed { call, error } => {
-                self.optimistic.remove(&call.entity_id);
-                let name = self
-                    .entities
-                    .get(&call.entity_id)
-                    .map(|s| s.friendly_name(&call.entity_id).to_string())
-                    .unwrap_or(call.entity_id);
-                self.notice = Some((format!("{name}: {error}"), Instant::now()));
-                self.invalidate(Update::Normal);
-            }
-            HaEvent::Forecast(hours) => {
-                self.forecast = hours;
-                self.invalidate(Update::Normal);
-            }
-            HaEvent::History(history) => {
-                for (id, mut points) in history {
-                    // Keep anything newer that arrived live while the request was running.
-                    let latest = points.last().map_or(f64::MIN, |p| p.0);
-                    if let Some(live) = self.history.get(&id) {
-                        points.extend(live.iter().filter(|p| p.0 > latest));
-                    }
-                    self.history.insert(id, points);
+            ToKindle::Rooms { rooms } => {
+                if rooms != self.rooms {
+                    self.invalidate(Update::Normal);
                 }
-                self.trim_history();
+                self.rooms = rooms;
+                self.rooms_at = clock::now();
+            }
+            ToKindle::Weather(w) => {
+                self.weather = Some((w.condition, w.temperature.map(f64::from)));
+                self.forecast = w
+                    .forecast
+                    .into_iter()
+                    .map(|h| ForecastHour {
+                        time: h.time as f64,
+                        temperature: h.temperature.map(f64::from),
+                        precipitation: h.precipitation.map(f64::from),
+                        condition: h.condition,
+                    })
+                    .collect();
                 self.invalidate(Update::Normal);
             }
+            ToKindle::Tablet(t) => {
+                self.tablet = Some(t);
+                if self.optimistic.get(&Control::TabletWifi).is_some_and(|o| same_value(on_off(t.wifi), &o.desired)) {
+                    self.optimistic.remove(&Control::TabletWifi);
+                }
+                if self.menu.is_some() {
+                    self.invalidate(Update::Normal);
+                }
+            }
+            ToKindle::Ack { id, ok: false, err } => {
+                let Some(key) = self.optimistic.iter().find(|(_, o)| o.id == id).map(|(k, _)| *k) else { return };
+                self.optimistic.remove(&key);
+                let err = err.unwrap_or_else(|| "refused".into());
+                self.notice = Some((format!("Couldn't change {}: {err}", control_label(key)), Instant::now()));
+                self.invalidate(Update::Normal);
+            }
+            ToKindle::Ack { .. } | ToKindle::Unknown => {}
         }
     }
 
@@ -346,18 +314,6 @@ impl App {
             info!("{}", if now { "aircon reports no water flow" } else { "aircon water flow is back" });
             if matches!(self.screen, Screen::Dashboard) {
                 self.invalidate(Update::Full);
-            }
-        }
-    }
-
-    /// Drops readings older than the window, keeping one just before it so the line starts
-    /// at the left edge.
-    fn trim_history(&mut self) {
-        let start = clock::now() - HISTORY_WINDOW.as_secs_f64();
-        for points in self.history.values_mut() {
-            let first_inside = points.iter().position(|p| p.0 >= start).unwrap_or(points.len());
-            if first_inside > 1 {
-                points.drain(..first_inside - 1);
             }
         }
     }
@@ -380,6 +336,9 @@ impl App {
                 Some(true) => "Turn backlight off",
                 _ => "Turn backlight on",
             },
+            MenuItem::Wifi if !self.link_up() => "Wi-Fi: on (no aircon link)",
+            MenuItem::Wifi if self.is_on(Control::TabletWifi) => "Turn Wi-Fi off",
+            MenuItem::Wifi => "Turn Wi-Fi on",
             MenuItem::Exit => "Exit controller",
             MenuItem::Reboot if reboot_armed => "Tap again to reboot",
             MenuItem::Reboot => "Reboot",
@@ -401,6 +360,12 @@ impl App {
             self.menu = None;
             return match item? {
                 MenuItem::Backlight => Some(UiAction::SetBacklight(self.backlight_on != Some(true))),
+                // Without the link, Wi-Fi is on anyway (the fallback), and there's no one to tell.
+                MenuItem::Wifi if !self.link_up() || self.tablet.is_none() => None,
+                MenuItem::Wifi => {
+                    let desired = on_off(!self.is_on(Control::TabletWifi));
+                    Some(self.set(Control::TabletWifi, desired.into()))
+                }
                 MenuItem::Exit => Some(UiAction::Exit),
                 MenuItem::Reboot => Some(UiAction::Reboot),
             };
@@ -417,27 +382,38 @@ impl App {
         }
         let tap = self.hits.iter().find(|h| h.rect.contains(x, y))?.tap.clone();
         match tap {
-            Tap::Set { entity, desired, call } => {
-                if self.effective(&entity).is_some_and(|s| same_state(s, &desired)) {
+            Tap::Set { key, desired } => {
+                if self.effective(key).is_some_and(|v| same_value(&v, &desired)) {
                     return None;
                 }
-                self.optimistic.insert(entity, Optimistic { desired, since: Instant::now() });
                 self.invalidate(Update::Fast);
-                Some(UiAction::Call(call))
+                Some(self.set(key, desired))
             }
         }
     }
 
+    /// Shows `value` straight away and asks the board for it.
+    fn set(&mut self, key: Control, value: String) -> UiAction {
+        let id = self.next_id;
+        self.next_id = self.next_id.wrapping_add(1).max(1);
+        self.optimistic.insert(key, Optimistic { desired: value.clone(), since: Instant::now(), id });
+        UiAction::Set { id, key, value }
+    }
+
     /// Checks timeouts and time-dependent text. Call it whenever the main loop wakes.
     pub fn tick(&mut self) {
-        if let Screen::Starting { since, failure, .. } = &mut self.screen
-            && since.elapsed() >= STARTUP_TIMEOUT
-        {
-            // Give up on the friendly screen and show what's wrong.
-            let (reason, attempt, retry_at) =
-                failure.take().unwrap_or_else(|| ("Still waiting for Wi-Fi".into(), 0, Instant::now()));
-            self.screen = Screen::Disconnected { reason, attempt, retry_at };
-            self.invalidate(Update::Full);
+        match &self.screen {
+            Screen::Starting { since } if since.elapsed() >= STARTUP_TIMEOUT => {
+                self.screen = Screen::Disconnected { since: clock::now() };
+                self.invalidate(Update::Full);
+            }
+            Screen::Dashboard if !self.link_up() => {
+                info!("lost the aircon board");
+                self.screen = Screen::Disconnected { since: clock::now() };
+                self.optimistic.clear();
+                self.invalidate(Update::Full);
+            }
+            _ => {}
         }
         let before = self.optimistic.len();
         self.optimistic.retain(|_, o| o.since.elapsed() < PENDING_TIMEOUT);
@@ -453,26 +429,27 @@ impl App {
             self.invalidate(Update::Normal);
         }
         if self.clock_text() != self.shown_clock || self.countdown_text() != self.shown_countdown {
-            self.trim_history();
             self.invalidate(Update::Normal);
         }
     }
 
     /// How long until `tick` could have something to do, so the main loop can sleep until
     /// then: the next minute for the clock, the next 10 s step of the lockout countdown (only
-    /// while locked out), the next 5 s step of the retry countdown (only while disconnected),
-    /// and any pending timeouts.
+    /// while locked out), the link timing out, and any pending timeouts.
     pub fn next_wakeup(&self) -> Duration {
         let mut secs = 60.0 - clock::now().rem_euclid(60.0);
         let since = |at: Instant, after: Duration| after.saturating_sub(at.elapsed()).as_secs_f64();
         if let Some(left) = self.lockout_left().filter(|_| self.lockout_shown().is_some()) {
             secs = secs.min(until_step(left, 10.0));
         }
-        if let Screen::Disconnected { retry_at, .. } = &self.screen {
-            secs = secs.min(until_step(retry_at.saturating_duration_since(Instant::now()).as_secs_f64(), 5.0));
-        }
-        if let Screen::Starting { since: started, .. } = &self.screen {
-            secs = secs.min(since(*started, STARTUP_TIMEOUT));
+        match &self.screen {
+            Screen::Starting { since: started } => secs = secs.min(since(*started, STARTUP_TIMEOUT)),
+            Screen::Dashboard => {
+                if let Some(t) = self.last_msg {
+                    secs = secs.min(since(t, link::LINK_TIMEOUT));
+                }
+            }
+            Screen::Disconnected { .. } => {}
         }
         for o in self.optimistic.values() {
             secs = secs.min(since(o.since, PENDING_TIMEOUT));
@@ -492,12 +469,9 @@ impl App {
     }
 
     /// What the time-dependent bits of the current screen would show: the compressor
-    /// lockout (in 10 s steps) or the disconnected screen's retry countdown.
+    /// lockout, in 10 s steps.
     fn countdown_text(&self) -> String {
-        match &self.screen {
-            Screen::Disconnected { retry_at, .. } => format!("{}", retry_secs(*retry_at)),
-            _ => self.lockout_shown().map(|s| s.to_string()).unwrap_or_default(),
-        }
+        self.lockout_shown().map(|s| s.to_string()).unwrap_or_default()
     }
 
     /// Seconds of compressor lockout left, if any.
@@ -531,19 +505,16 @@ impl App {
         self.shown_clock = clock::local_hhmm(now);
         self.shown_countdown = self.countdown_text();
         match &self.screen {
-            Screen::Disconnected { reason, attempt, retry_at } => {
-                let reason = reason.clone();
-                let secs = retry_secs(*retry_at);
-                let retry = if secs > 0 {
-                    format!("Trying again in {secs} s · attempt {attempt}")
-                } else {
-                    format!("Trying again now · attempt {}", attempt + 1)
-                };
-                self.draw_message("Can't reach Home Assistant", Some(&reason), Some(&retry));
+            Screen::Disconnected { since } => {
+                let lost = format!("No contact since {}", clock::local_hhmm(*since));
+                self.draw_message(
+                    "Can't reach the aircon",
+                    Some("Check the USB cable between the aircon board and this tablet."),
+                    Some(&lost),
+                );
             }
-            Screen::Starting { wifi_up, .. } => {
-                let detail = if *wifi_up { "Connecting to Home Assistant" } else { "Waiting for Wi-Fi" };
-                self.draw_house_screen(icons::draw_waking_house, "Starting up", detail);
+            Screen::Starting { .. } => {
+                self.draw_house_screen(icons::draw_waking_house, "Starting up", "Connecting to the aircon");
             }
             Screen::Dashboard => self.render_dashboard(),
         }
@@ -571,10 +542,19 @@ impl App {
         let batt_y = time_top + asc + 22;
         let (percent, charging) = self.battery;
         draw::battery(&mut self.canvas, cx - 46, batt_y, percent, charging, BLACK, WHITE);
+        let (a, d) = self.fonts.line_metrics(20, Weight::Regular);
+        let mut y = batt_y + 34 + 6 + a;
         if let Some(p) = percent {
-            let (a, _) = self.fonts.line_metrics(20, Weight::Regular);
             let text = format!("{p}%");
-            self.fonts.draw_centered(&mut self.canvas, &text, 20, Weight::Regular, cx, batt_y + 34 + 6 + a, DARK_GRAY);
+            self.fonts.draw_centered(&mut self.canvas, &text, 20, Weight::Regular, cx, y, DARK_GRAY);
+            y += a + d + 14;
+        }
+        // The board can't reach Home Assistant: rooms and weather go stale.
+        if matches!(self.screen, Screen::Dashboard) && self.state.as_ref().is_some_and(|s| !s.mqtt) {
+            for line in ["HA", "offline"] {
+                self.fonts.draw_centered(&mut self.canvas, line, 20, Weight::Bold, cx, y, BLACK);
+                y += a + d;
+            }
         }
     }
 
@@ -622,7 +602,7 @@ impl App {
         display.present(&self.canvas, Update::Full)
     }
 
-    /// Full-screen message, used for "connecting" and the disconnected error.
+    /// Full-screen message, used for the disconnected error.
     fn draw_message(&mut self, title: &str, detail: Option<&str>, pill: Option<&str>) {
         let cx = W / 2;
         let icon = 240;
@@ -657,44 +637,32 @@ impl App {
     }
 }
 
-/// Seconds until the next reconnect attempt, rounded up to 5 so the screen only redraws
-/// every 5 seconds.
-fn retry_secs(at: Instant) -> u64 {
-    ((at.saturating_duration_since(Instant::now()).as_secs_f64() / 5.0).ceil() * 5.0) as u64
-}
-
 /// Seconds until a value counting down from `left`, shown rounded up to multiples of
 /// `step`, next changes.
 fn until_step(left: f64, step: f64) -> f64 {
     left - ((left / step).ceil() - 1.0) * step
 }
 
-/// Compares HA states, treating numbers numerically ("21" == "21.0").
-fn same_state(a: &str, b: &str) -> bool {
+/// Compares values as sent over the link: numbers numerically ("21" == "21.0"), anything
+/// else ignoring case ("ON" == "on").
+fn same_value(a: &str, b: &str) -> bool {
     match (a.parse::<f64>(), b.parse::<f64>()) {
         (Ok(x), Ok(y)) => (x - y).abs() < 1e-6,
-        _ => a == b,
+        _ => a.eq_ignore_ascii_case(b),
     }
 }
 
-/// The service call that sets `entity` to `value`, chosen by its domain.
-fn set_call(entity: &str, value: &str) -> ServiceCall {
-    let domain = entity.split('.').next().unwrap_or_default();
-    match domain {
-        "select" | "input_select" => {
-            let mut c = ServiceCall::new(domain, "select_option", entity);
-            c.data = Some(json!({"option": value}));
-            c
-        }
-        "number" | "input_number" => {
-            let mut c = ServiceCall::new(domain, "set_value", entity);
-            c.data = Some(json!({"value": value.parse::<f64>().unwrap_or_default()}));
-            c
-        }
-        "switch" | "input_boolean" | "light" | "fan" => {
-            ServiceCall::new(domain, if value == "on" { "turn_on" } else { "turn_off" }, entity)
-        }
-        _ => ServiceCall::new("homeassistant", if value == "on" { "turn_on" } else { "turn_off" }, entity),
+/// How a control is named in a notice.
+fn control_label(key: Control) -> &'static str {
+    match key {
+        Control::Power => "power",
+        Control::Mode => "the mode",
+        Control::Fan => "the fan speed",
+        Control::Thermostat => "the thermostat",
+        Control::Setpoint => "the set point",
+        Control::ThermostatRoom => "the thermostat's room",
+        Control::TabletWifi => "Wi-Fi",
+        _ => "a setting",
     }
 }
 

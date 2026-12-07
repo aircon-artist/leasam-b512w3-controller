@@ -141,6 +141,8 @@ J_IN+ ──┬─ D_TVS SMBJ24A ── GND
 
 ## 3. Firmware details
 
+> This section describes the Arduino sketch for the v1 boards. The v2 board runs the Rust firmware in [`esp32-firmware/`](../esp32-firmware/README.md) instead, which keeps the same Home Assistant entities and the same control logic.
+
 One sketch, [`replacement-board/firmware/firmware.ino`](../replacement-board/firmware/firmware.ino), serves both the PCB and the breadboard prototype. The board is picked from the chip it's compiled for: ESP32-C3 (`esp32:esp32:esp32c3`) builds for this board, and a classic ESP32 (`esp32:esp32:esp32`) builds for the breadboard. It needs the `PubSubClient` library. Copy `secrets.example.h` to `secrets.h` (git ignores it) and fill in the Wi-Fi, MQTT broker and OTA password.
 
 It's controlled from Home Assistant over MQTT discovery, as an **Aircon** device: Power, Mode (Cool / Heat / Fan only / Auto), Fan speed, a Compressor running sensor, a No flow problem sensor (see [Flow interlock](#flow-interlock)), the [Thermostat](#thermostat), and diagnostics. It also handles RMT frame timing, the compressor lockout, OTA (host `aircon`), Wi-Fi recovery and a loop watchdog. See the comment at the top of the sketch for the details.
@@ -163,10 +165,7 @@ Home Assistant entities for the tablet output:
 - **Tablet output voltage:** the 10 s mean.
 - **Tablet output sheds** and **Tablet output faults:** counts since boot.
 
-**Automated charging limits (optional — not needed for the Kindle):** the Kindle firmware now shuts off battery supply on its own, so the *Tablet charging* blueprint ([`home-assistant-blueprints/tablet_charging.yaml`](../home-assistant-blueprints/tablet_charging.yaml), needs HA 2024.10 or later) is no longer necessary for the Kindle. If you use it with another tablet or want HA-managed thresholds, it switches **Tablet output** on when the battery sensor drops to or below the low threshold, and off at or above the high threshold. It also re-checks on HA startup, every 10 minutes, and whenever **Tablet output** changes state (so an ESP32 reboot, which resets the output to on, won't charge past the high threshold). If the battery sensor is unavailable or stops reporting, it fails safe and turns **Tablet output** back on within about 10 minutes of the stale timeout (default 30 min; keep this at least 3× the Kindle's `diagnostics_interval_secs`, which defaults to 5 min) so the wall panel can't drain to empty unattended.
-
-- **Suggested thresholds (if used):** **40%–75%** (the blueprint's defaults; up to **80%** if you want a bit more outage reserve). Stopping at 75–80% reduces Li-Po calendar aging and swelling risk, while starting at 40% leaves plenty of buffer for the tablet board's slow ~+50 mA net charge rate (~3%/hr).
-- **Manual overrides & outages:** disable the automation if you want to override **Tablet output** manually outside the configured band. Note also that the ESP32 itself keeps its last `Tablet output` state while HA/MQTT is unreachable, so a prolonged HA outage while the output is off won't resume charging until HA returns or the ESP32 reboots.
+**Charging limits:** on v2 the Kindle keeps its own battery between the **Tablet charge start** and **Tablet charge stop** levels (default 40–75 %) by pausing its charger, so the output can stay on for the USB link. See [`esp32-firmware/README.md`](../esp32-firmware/README.md). The old *Tablet charging* blueprint, which switched this output, has been removed.
 
 AUX, VRES and the tablet output are sampled at ~1 kHz. Every 10 s the firmware publishes the mean, plus the lowest and highest single sample (AUX minimum/maximum, VRES minimum), so short dips and spikes still show up. Home Assistant's history serves as the AUX log, for spotting rare events such as a defrost or a fault. The AUX ratio on this board hasn't been calibrated against a meter yet.
 

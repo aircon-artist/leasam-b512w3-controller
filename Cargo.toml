@@ -1,0 +1,18 @@
+# Host-side crates. The ESP32 firmware (esp32-firmware/) is its own workspace: it builds
+# for the Xtensa target with the `esp` toolchain, and uses aircon-link and aircon-control
+# from here by path.
+[workspace]
+resolver = "3"
+members = ["kindle-controller", "aircon-link", "aircon-control"]
+exclude = ["esp32-firmware"]
+
+[workspace.dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+# Keep unwinding (the default) so the Kindle's framework guard's Drop still runs on a panic.

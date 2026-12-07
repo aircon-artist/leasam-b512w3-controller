@@ -188,26 +188,6 @@ pub fn draw_sad_house(canvas: &mut Canvas, x: i32, y: i32, size: i32, color: u8)
     }
 }
 
-/// An aircon unit with a "!" badge, for "aircon unavailable".
-pub fn draw_aircon_alert(canvas: &mut Canvas, x: i32, y: i32, size: i32, color: u8, background: u8) {
-    let scale = size as f32 / 48.0;
-    let (fx, fy) = (x as f32, y as f32);
-    let w = 2.2 * scale;
-    for data in [
-        "M6 8h32a3 3 0 0 1 3 3v14a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V11a3 3 0 0 1 3-3z",
-        "M7 22h30M12 32l-2 6M22 32v7",
-    ] {
-        if let Some(p) = parse_path(data, fx, fy, scale) {
-            canvas.stroke_path(&p, w, color);
-        }
-    }
-    canvas.fill_disc(fx + 36.0 * scale, fy + 36.0 * scale, 9.0 * scale + w / 2.0, background);
-    canvas.stroke_circle(fx + 36.0 * scale, fy + 36.0 * scale, 9.0 * scale + w / 2.0, w, color);
-    if let Some(p) = parse_path("M36 31v6M36 40.6v0.2", fx, fy, scale) {
-        canvas.stroke_path(&p, w, color);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -244,7 +224,6 @@ mod tests {
         }
         let mut c = Canvas::new(100, 100);
         draw_house_slash(&mut c, 0, 0, 100, BLACK, WHITE);
-        draw_aircon_alert(&mut c, 0, 0, 100, BLACK, WHITE);
         let mut c = Canvas::new(100, 100);
         draw_waking_house(&mut c, 0, 0, 100, BLACK);
         assert!(c.diff_bounds(&Canvas::new(100, 100)).is_some(), "waking house drew nothing");

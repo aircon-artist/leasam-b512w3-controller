@@ -2,7 +2,7 @@
 
 > **⚠️ Use at your own risk.** This is the touchscreen front-end for the system in [`replacement-board/`](../replacement-board/). See the [top-level safety notice](../README.md#safety).
 
-A full-screen Rust e-ink touch UI that turns a jailbroken **Kindle Paperwhite 10th gen (PW4)** into a wall-mounted aircon controller. It connects to Home Assistant over Wi-Fi (WebSocket API), displays local weather, 24-hour forecast, room temperatures, and aircon controls, and reports its own battery and Wi-Fi diagnostics back to Home Assistant.
+A full-screen Rust e-ink touch UI that turns a jailbroken **Kindle Paperwhite 10th gen (PW4)** into a wall-mounted aircon controller. It talks to the aircon board's ESP32-S3 over the USB cable that powers it, so Wi-Fi can stay off: the board sends the aircon's state, the room temperatures and the weather (which it gets from Home Assistant), and the Kindle sends taps back. The Kindle's battery, uptime and Wi-Fi diagnostics show up on the board's **Aircon** device in Home Assistant, which also has a **Tablet Wi-Fi** switch and the charge thresholds.
 
 ![Kindle Paperwhite wall controller](preview.jpg)
 
@@ -22,16 +22,12 @@ cd kindle-controller
 cargo kindle
 ```
 
-The compiled binary lands at `target/armv7-unknown-linux-musleabihf/release/aircon-wall-controller`.
+The compiled binary lands at `../target/armv7-unknown-linux-musleabihf/release/aircon-wall-controller` (the repository's Cargo workspace keeps one `target/` at the top).
 
-### 3. Stage files and configure Home Assistant access
+### 3. Stage files
 
 1. Copy the compiled binary into `kual/aircon-controller/bin/`.
-2. Copy `config.example.toml` to `kual/aircon-controller/config.toml`.
-3. Edit `config.toml` and set:
-   - Your Home Assistant URL using its **IP address** (static musl binaries cannot resolve `.local` hostnames).
-   - A Home Assistant **long-lived access token** (created from your HA user profile).
-   - Your `weather.*` entity ID (aircon entities are matched automatically from the ESP32's MQTT device).
+2. *(Optional)* Copy `config.example.toml` to `kual/aircon-controller/config.toml` to change display, touch or framework settings. Nothing in it is required: Home Assistant, the weather entity and the rooms are all set up on the aircon board ([`esp32-firmware/`](../esp32-firmware/)).
 
 ### 4. Install and run on the Kindle
 
@@ -44,7 +40,9 @@ The compiled binary lands at `target/armv7-unknown-linux-musleabihf/release/airc
    sh /mnt/us/extensions/aircon-controller/upstart/autostart.sh install
    ```
 
-   Use the **⋮** menu in the top-right corner of the controller at any time to toggle the backlight, exit back to the Kindle UI, or reboot.
+   Use the **⋮** menu in the top-right corner of the controller at any time to toggle the backlight or Wi-Fi, exit back to the Kindle UI, or reboot.
+
+The controller turns the Kindle's USB port into a serial link (`bin/usb-gadget.sh`) while it runs, and gives it back to USB drive mode when stopped. Wi-Fi follows the **Tablet Wi-Fi** switch on the Aircon device, and comes on by itself if the link to the board is down for a minute, so you can always reach the Kindle over SSH to update it.
 
 ### 5. Mount it on the wall
 

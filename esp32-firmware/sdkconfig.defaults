@@ -1,0 +1,35 @@
+# 8 MB flash (ESP32-S3-MINI-1-N8). The partition table (two OTA slots) is partitions.csv,
+# written by espflash (see .cargo/config.toml's runner).
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+
+# 80 MHz keeps the idle current down (modem sleep 22-47 mA vs 33-108 mA at 240 MHz).
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_80=y
+
+# The console stays on UART0 (the J3 pads). USB-Serial/JTAG must not be used: the S3's
+# OTG controller needs the USB PHY for the Kindle link.
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+
+# 1 ms ticks: the analog sampler reads every tick.
+CONFIG_FREERTOS_HZ=1000
+
+# Rust needs more stack than C.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=20000
+CONFIG_PTHREAD_TASK_STACK_SIZE_DEFAULT=8192
+CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=4096
+CONFIG_FREERTOS_IDLE_TASK_STACKSIZE=4096
+
+# The control loop feeds the task watchdog; if it hangs for 30 s, the board reboots.
+CONFIG_ESP_TASK_WDT_EN=y
+CONFIG_ESP_TASK_WDT_INIT=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=30
+CONFIG_ESP_TASK_WDT_PANIC=y
+
+# Hostname on the network.
+CONFIG_LWIP_LOCAL_HOSTNAME="aircon"
+
+# Discovery messages and HA's forecast replies are bigger than the defaults.
+CONFIG_MQTT_BUFFER_SIZE=2048
+
+# A newly flashed OTA image must prove itself (connect to MQTT) or it's rolled back.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y

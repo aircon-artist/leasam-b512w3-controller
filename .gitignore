@@ -51,3 +51,4 @@ secrets.h
 
 # Fabrication Toolkit outputs (regenerate from the PCB)
 v2/production/
+/target/

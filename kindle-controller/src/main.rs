@@ -1,14 +1,16 @@
 //! Aircon wall controller for a jailbroken Kindle.
 //!
+//! It talks only to the aircon board, over USB (see `esp_link` and the `aircon-link`
+//! crate): the board sends everything shown, and the Kindle sends taps back. Home
+//! Assistant sees the Kindle through the board, so Wi-Fi can stay off.
+//!
 //! Usage:
 //!   aircon-wall-controller [--config PATH]               run the UI
 //!   aircon-wall-controller [--config PATH] --restore-framework
 //!                                                        give the screen back to the Kindle UI
-//!   aircon-wall-controller [--config PATH] --list-entities
-//!                                                        print HA entity ids for the config
 //!
 //! The config defaults to `config.toml` in the directory above the binary (the KUAL
-//! extension folder); `state.json` lives next to it.
+//! extension folder).
 
 mod backlight;
 mod charge_guard;
@@ -16,12 +18,12 @@ mod clock;
 mod config;
 mod diagnostics;
 mod display;
+mod esp_link;
 mod framework;
-mod ha;
 mod input;
 mod lipc;
 mod logger;
-mod network;
+mod tablet;
 mod ui;
 
 use std::path::{Path, PathBuf};
@@ -29,6 +31,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
+use aircon_link::{ToEsp, ToKindle};
 use anyhow::{Context, Result, bail};
 use log::{error, info, warn};
 
@@ -45,14 +48,11 @@ static PANICKED: AtomicBool = AtomicBool::new(false);
 enum Mode {
     Run,
     RestoreFramework,
-    ListEntities,
 }
 
 enum AppEvent {
     Touch(input::TouchEvent),
-    Ha(ha::HaEvent),
-    /// The Kindle has a working network connection again.
-    NetworkUp,
+    Link(ToKindle),
     /// SIGTERM / SIGINT / SIGHUP, or a panic on another thread.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     Shutdown,
@@ -70,8 +70,7 @@ fn main() {
                 framework::restore(&config.framework);
                 Ok(())
             }
-            Mode::ListEntities => ha::list_entities(&config.home_assistant),
-            Mode::Run => run(&path, config),
+            Mode::Run => run(config),
         }
     }) {
         Ok(()) => 0,
@@ -91,7 +90,6 @@ fn parse_args() -> Result<(PathBuf, Mode)> {
         match arg.as_str() {
             "--config" => config = Some(PathBuf::from(args.next().context("--config needs a path")?)),
             "--restore-framework" => mode = Mode::RestoreFramework,
-            "--list-entities" => mode = Mode::ListEntities,
             other => bail!("unknown argument {other}"),
         }
     }
@@ -117,14 +115,14 @@ enum Outcome {
 /// The upstart job that starts the controller at boot, when it's installed.
 const AUTOSTART_JOB: &str = "/etc/upstart/aircon-controller.conf";
 
-fn run(config_path: &Path, config: Config) -> Result<()> {
+fn run(config: Config) -> Result<()> {
     info!("aircon-wall-controller {} starting", env!("CARGO_PKG_VERSION"));
     let signals = install_signal_handlers();
     let framework_cfg = config.framework.clone();
     framework::apply(&framework_cfg);
     // On an error or panic the display is left as it is: supervise.sh starts us again, and
     // handing back in between would start X and the whole Kindle UI.
-    let outcome = run_ui(config_path, config, signals)?;
+    let outcome = run_ui(config, signals)?;
     if PANICKED.load(Ordering::SeqCst) {
         bail!("a thread panicked");
     }
@@ -141,10 +139,13 @@ fn run(config_path: &Path, config: Config) -> Result<()> {
     Ok(())
 }
 
-/// Runs the UI until Exit, Reboot or a signal. Everything it opens (display, input grabs,
-/// the HA connection) is released by the time it returns.
-fn run_ui(config_path: &Path, config: Config, signals: Option<std::fs::File>) -> Result<Outcome> {
-    let state_path = config_path.with_file_name("state.json");
+/// Runs the UI until Exit, Reboot or a signal. Everything it opens (display, input grabs)
+/// is released by the time it returns, and charging is no longer paused.
+fn run_ui(config: Config, signals: Option<std::fs::File>) -> Result<Outcome> {
+    let old = config.old_sections();
+    if !old.is_empty() {
+        warn!("config.toml: [{}] no longer used: the aircon board does all that now", old.join("], ["));
+    }
     let mut display = display::Display::open(&config.display)?;
     // Held for the whole run: dropping them releases the grabs.
     let _power_buttons =
@@ -154,10 +155,6 @@ fn run_ui(config_path: &Path, config: Config, signals: Option<std::fs::File>) ->
 
     let (tx, rx) = mpsc::channel();
     forward_signals(signals, tx.clone());
-    let network_tx = tx.clone();
-    let _network = network::NetworkWatcher::spawn(move || {
-        let _ = network_tx.send(AppEvent::NetworkUp);
-    });
     let touch_tx = tx.clone();
     // Touches arrive in panel coordinates; the UI works in rotated (logical) ones.
     let rotation = display.rotation();
@@ -174,39 +171,28 @@ fn run_ui(config_path: &Path, config: Config, signals: Option<std::fs::File>) ->
         };
         let _ = touch_tx.send(AppEvent::Touch(e));
     })?;
-    if config.dashboard.old_rooms.is_some() {
-        warn!("[[dashboard.rooms]] in config.toml is no longer used: set rooms up in Home Assistant with the Aircon rooms blueprint");
-    }
-    let mut app = App::new(config.dashboard.clone(), config.aircon.clone(), fonts, size);
-    // Checked after the network watcher has started, so a connection can't slip between.
-    if network::wifi_connected() {
-        app.set_network_up();
-    }
-    let ha = ha::spawn(
-        ha::Options {
-            ha: config.home_assistant.clone(),
-            device: config.device.clone(),
-            state_path,
-            entities: app.entities_wanted(),
-            aircon: config.aircon.ids(),
-            aircon_device: config.aircon.device.clone(),
-            weather: config.dashboard.weather.clone(),
-            history_window: ui::HISTORY_WINDOW,
-        },
-        move |e| {
-            let _ = tx.send(AppEvent::Ha(e));
-        },
-    )?;
+    let link = esp_link::EspLink::spawn(config.link.device.clone(), move |m| {
+        let _ = tx.send(AppEvent::Link(m));
+    });
 
+    let mut app = App::new(fonts, size);
     let mut backlight = backlight::Backlight::new();
     app.set_backlight_state(backlight.is_on());
     let (percent, charging) = diagnostics::battery_status();
     app.set_battery(percent, charging);
     let mut outcome = Outcome::Exit;
-    let mut last_battery = Instant::now();
+    let mut last_minute: Option<Instant> = None;
+    let mut last_ping = Instant::now();
     let mut charge_guard = charge_guard::ChargeGuard::default();
-    // The loop sleeps until an event arrives or the UI next has something time-based to
-    // do (see `App::next_wakeup`), so it doesn't wake the CPU while idle.
+    let mut charge = tablet::ChargePause::default();
+    let mut wifi = tablet::WifiControl::new(Instant::now());
+    let mut wifi_on = tablet::wifi_enabled();
+    // Sent straight away when the link comes up, then every minute.
+    let mut status_due = true;
+    let mut was_link_up = false;
+    // The loop sleeps until an event arrives or something time-based is due (see
+    // `App::next_wakeup`), so it doesn't wake the CPU while idle. While the link is up, the
+    // board's heartbeat and our pings wake it every few seconds anyway.
     loop {
         if SHUTDOWN.load(Ordering::SeqCst) {
             info!("shutting down");
@@ -217,23 +203,51 @@ fn run_ui(config_path: &Path, config: Config, signals: Option<std::fs::File>) ->
             app.invalidate(display::Update::Normal);
         }
         app.tick();
-        // Checked whenever we wake, which is at least once a minute for the clock.
-        if last_battery.elapsed() >= Duration::from_secs(60) {
-            last_battery = Instant::now();
-            charge_guard.check();
-            let (percent, charging) = diagnostics::battery_status();
-            app.set_battery(percent, charging);
+        let link_up = app.link_up();
+        if link_up && !was_link_up {
+            status_due = true;
         }
+        was_link_up = link_up;
+
+        // Wi-Fi: as the board says, or on after a minute without it.
+        if let Some(on) = wifi.target(link_up, Instant::now())
+            && wifi_on != Some(on)
+            && tablet::set_wifi(on)
+        {
+            wifi_on = Some(on);
+            status_due = true;
+        }
+
+        if last_minute.is_none_or(|t| t.elapsed() >= Duration::from_secs(60)) {
+            last_minute = Some(Instant::now());
+            let (percent, charging) = diagnostics::battery_status();
+            charge.apply(percent, &app.tablet().unwrap_or_default());
+            charge_guard.check(charge.is_paused());
+            app.set_battery(percent, charging);
+            wifi_on = tablet::wifi_enabled();
+            status_due = true;
+        }
+        if link_up && status_due {
+            status_due = false;
+            last_ping = Instant::now();
+            link.send(&ToEsp::Status(tablet::status(charge.is_paused())));
+        } else if last_ping.elapsed() >= aircon_link::PING_INTERVAL {
+            last_ping = Instant::now();
+            link.send(&ToEsp::Ping);
+        }
+
         if let Err(e) = app.present(&mut display) {
             error!("display update failed: {e:#}");
         }
-        let mut wait = app.next_wakeup();
+        let mut wait = app.next_wakeup().min(aircon_link::PING_INTERVAL.saturating_sub(last_ping.elapsed()));
         if let Some(cleanup) = display.cleanup_in(CLEANUP_DELAY) {
             wait = wait.min(cleanup + Duration::from_millis(10));
         }
         match rx.recv_timeout(wait) {
             Ok(AppEvent::Touch(t)) => match app.on_touch(t) {
-                Some(UiAction::Call(call)) => ha.call_service(call),
+                Some(UiAction::Set { id, key, value }) => {
+                    link.send(&ToEsp::Set { id, key, value });
+                }
                 Some(UiAction::SetBacklight(on)) => {
                     backlight.set(on);
                     app.set_backlight_state(backlight.is_on());
@@ -260,17 +274,33 @@ fn run_ui(config_path: &Path, config: Config, signals: Option<std::fs::File>) ->
                 }
                 None => {}
             },
-            Ok(AppEvent::Ha(e)) => app.on_ha_event(e),
-            // Also helps after an ordinary Wi-Fi dropout: no waiting out the backoff.
-            Ok(AppEvent::NetworkUp) => {
-                app.set_network_up();
-                ha.retry_now();
+            Ok(AppEvent::Link(m)) => {
+                match &m {
+                    ToKindle::State(s) => {
+                        if let Some(t) = s.time {
+                            tablet::sync_clock(t);
+                        }
+                    }
+                    ToKindle::Tablet(t) => {
+                        wifi.set_wanted(t.wifi);
+                        // New thresholds take effect now, not at the next minute.
+                        let (percent, _) = diagnostics::battery_status();
+                        let before = charge.is_paused();
+                        charge.apply(percent, t);
+                        if charge.is_paused() != before {
+                            status_due = true;
+                        }
+                    }
+                    _ => {}
+                }
+                app.on_link_message(m);
             }
             Ok(AppEvent::Shutdown) => {}
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => bail!("event sources went away"),
         }
     }
+    charge.release();
     Ok(outcome)
 }
 

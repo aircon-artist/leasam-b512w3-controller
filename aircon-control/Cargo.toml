@@ -1,0 +1,11 @@
+[package]
+name = "aircon-control"
+version = "0.1.0"
+edition = "2024"
+description = "The aircon controller's logic, apart from the hardware: thermostat, protections, rooms, tablet output, Home Assistant messages. Tested on the PC."
+publish = false
+
+[dependencies]
+aircon-link = { path = "../aircon-link" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"

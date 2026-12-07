@@ -4,13 +4,14 @@
 
 use tiny_skia::PathBuilder;
 
+use aircon_link::{self as link, AVERAGE, Control, Fan, Mode, format_number, on_off};
+
 use super::draw::{self, Choice, DARK_GRAY, LIGHT_GRAY, MID_GRAY, centred_baseline};
-use super::{App, HISTORY_WINDOW, Hit, MARGIN, RAIL_X, Tap, set_call};
+use super::{App, ForecastHour, HISTORY_WINDOW, Hit, MARGIN, RAIL_X, Tap};
 use crate::clock;
 use crate::display::canvas::{BLACK, Rect, WHITE};
 use crate::display::font::Weight;
 use crate::display::icons::{self, Icon};
-use crate::ha::ForecastHour;
 
 const WEATHER: Rect = Rect::new(MARGIN, MARGIN, 340, 280);
 const FORECAST: Rect = Rect::new(MARGIN + 340 + 24, MARGIN, RAIL_X - 24 - (MARGIN + 340 + 24), 280);
@@ -97,10 +98,7 @@ impl App {
     }
 
     fn draw_weather(&mut self, r: Rect) {
-        let Some(id) = self.dash.weather.clone() else { return };
-        let state = self.entities.get(&id);
-        let condition = state.map(|s| s.state.clone()).unwrap_or_default();
-        let temp = state.and_then(|s| s.attr_f64("temperature"));
+        let (condition, temp) = self.weather.clone().unwrap_or_default();
         let hours = self.next_24h();
         let rain = rain_summary(&hours);
         let temps: Vec<f64> = hours.iter().filter_map(|h| h.temperature).collect();
@@ -242,24 +240,22 @@ impl App {
         }
     }
 
-    /// Whether the thermostat is on (and the aircon reachable), so its room can be picked.
-    fn thermostat_on(&self) -> bool {
-        let reachable = self.entities.get(&self.aircon.power).is_some_and(|p| !p.is_unavailable());
-        reachable && self.in_ha(&self.aircon.thermostat).is_some_and(|t| self.effective(&t) == Some("on"))
-    }
-
-    /// Which way Auto is working ("Heat" or "Cool"), from **Auto direction**.
-    pub(super) fn auto_direction(&self) -> Option<&str> {
-        let id = self.aircon.auto_direction.as_ref()?;
-        let state = self.entities.get(id)?.state.as_str();
-        matches!(state, "Heat" | "Cool").then_some(state)
+    /// Which way Auto is working, while in Auto.
+    pub(super) fn auto_direction(&self) -> Option<&'static str> {
+        let s = self.state.as_ref()?;
+        (s.mode == Mode::Auto).then_some(s.auto_direction?.name())
     }
 
     /// The room the thermostat goes by, if one is picked (rather than the average).
     pub(super) fn selected_room(&self) -> Option<String> {
-        let select = self.in_ha(&self.aircon.thermostat_room)?;
-        let option = self.effective(&select)?;
-        self.rooms.iter().any(|r| r.name == option).then(|| option.to_string())
+        let option = self.effective(Control::ThermostatRoom)?;
+        self.rooms.iter().any(|r| r.name == option).then_some(option)
+    }
+
+    /// Whether the thermostat has a fresh temperature to go by. Without one its controls are
+    /// hidden: there's nothing it can do.
+    fn thermostat_usable(&self) -> bool {
+        self.state.as_ref().is_some_and(|s| s.thermostat_temperature.is_some())
     }
 
     fn draw_rooms(&mut self, r: Rect) {
@@ -277,9 +273,10 @@ impl App {
             return;
         }
         // In thermostat mode, tapping a room makes the thermostat go by it; tapping it
-        // again goes back to the average of all of them.
-        let select = self.in_ha(&self.aircon.thermostat_room).filter(|_| self.thermostat_on());
-        let selected = select.as_ref().and_then(|_| self.selected_room());
+        // again goes back to the average of all of them. Allowed even while the thermostat
+        // has no temperature, since picking a room that has one is a way out of that.
+        let pickable = self.is_on(Control::Thermostat);
+        let selected = self.selected_room().filter(|_| pickable);
         let gap = 20;
         let w = (r.w - gap * (n - 1)) / n;
         for (i, room) in rooms.iter().take(4).enumerate() {
@@ -292,18 +289,15 @@ impl App {
             let (a, _) = self.fonts.line_metrics(24, Weight::Regular);
             let name = self.fonts.ellipsize(&room.name, 24, Weight::Regular, chip.w - 36);
             self.fonts.draw(&mut self.canvas, &name, 24, Weight::Regular, chip.x + 18, chip.y + 12 + a, DARK_GRAY);
-            let value = self.entities.get(&room.sensor).and_then(|s| s.number());
-            let points = self.history.get(&room.sensor).cloned().unwrap_or_default();
-            let text = value.map_or("--.-°".to_string(), |v| format!("{v:.1}°"));
+            let text = room.temperature.map_or("--.-°".to_string(), |v| format!("{v:.1}°"));
             self.fonts.draw(&mut self.canvas, &text, 56, Weight::Bold, chip.x + 18, chip.bottom() - 18, BLACK);
+            let points: Vec<(f64, f64)> =
+                room.history.iter().map(|&(age, v)| (self.rooms_at - f64::from(age), f64::from(v))).collect();
             let spark = Rect::new(chip.right() - 18 - 136, chip.bottom() - 14 - 60, 136, 60);
             self.draw_sparkline(spark, &points);
-            if let Some(select) = &select {
-                let desired = if selected.as_deref() == Some(room.name.as_str()) { "Average" } else { room.name.as_str() };
-                self.hits.push(Hit {
-                    rect: chip,
-                    tap: Tap::Set { entity: select.clone(), desired: desired.into(), call: set_call(select, desired) },
-                });
+            if pickable {
+                let desired = if selected.as_deref() == Some(room.name.as_str()) { AVERAGE } else { room.name.as_str() };
+                self.hits.push(Hit { rect: chip, tap: Tap::Set { key: Control::ThermostatRoom, desired: desired.into() } });
             }
         }
     }
@@ -354,30 +348,9 @@ impl App {
     }
 
     fn draw_aircon(&mut self, r: Rect) {
-        let a = self.aircon.clone();
         self.canvas.stroke_round_rect(r, 20.0, 3.0, BLACK);
-        let power = self.entities.get(&a.power).cloned();
-        match &power {
-            None => {
-                let detail = format!("{} isn't in Home Assistant. Check config.toml.", a.power);
-                return self.draw_aircon_message(r, "Aircon not found", &detail, None);
-            }
-            Some(p) if p.is_unavailable() => {
-                let seen = p.last_changed.map(|t| {
-                    let mins = ((self.frame_now - t) / 60.0).max(0.0) as u64;
-                    let ago = if mins < 120 { format!("{mins} min ago") } else { format!("{} h ago", mins / 60) };
-                    format!("Last seen {} · {ago}", clock::local_hhmm(t))
-                });
-                return self.draw_aircon_message(
-                    r,
-                    "Aircon unavailable",
-                    "Home Assistant can't reach the aircon controller.",
-                    seen.as_deref(),
-                );
-            }
-            Some(_) => {}
-        }
-        if self.no_flow() {
+        let Some(state) = self.state.clone() else { return };
+        if state.no_flow {
             return self.draw_no_flow(r);
         }
 
@@ -386,8 +359,9 @@ impl App {
         let title_base = centred_baseline(&self.fonts, header, 40, Weight::Bold);
         self.fonts.draw(&mut self.canvas, "Aircon", 40, Weight::Bold, header.x, title_base, BLACK);
 
+        let on = self.is_on(Control::Power);
         let chip_x = header.x + self.fonts.text_width("Aircon", 40, Weight::Bold) + 24;
-        if let Some(reason) = self.idle_reason().filter(|_| self.effective(&a.power) == Some("on")) {
+        if let Some(reason) = self.idle_reason().filter(|_| on) {
             let detail = format!(" · {reason}");
             let parts = [("Idle", Weight::Bold), (detail.as_str(), Weight::Regular)];
             draw::chip(&mut self.canvas, &mut self.fonts, chip_x, header.y + 18, 48, Icon::Pause, &parts, 24);
@@ -397,126 +371,127 @@ impl App {
             draw::chip(&mut self.canvas, &mut self.fonts, chip_x, header.y + 18, 48, Icon::Hourglass, &parts, 24);
         }
 
-        let on = self.effective(&a.power) == Some("on");
         let power_rect = Rect::new(header.right() - 160, header.y, 160, 84);
         let label = if on { "On" } else { "Off" };
         draw::tile(&mut self.canvas, &mut self.fonts, power_rect, &Choice { label, icon: Some(Icon::Power), selected: on, enabled: true }, 32);
-        let desired = if on { "off" } else { "on" };
-        self.hits.push(Hit {
-            rect: power_rect,
-            tap: Tap::Set { entity: a.power.clone(), desired: desired.into(), call: set_call(&a.power, desired) },
-        });
+        self.hits.push(Hit { rect: power_rect, tap: Tap::Set { key: Control::Power, desired: on_off(!on).into() } });
 
         let body = Rect::new(inner.x, header.bottom() + 22, inner.w, inner.bottom() - header.bottom() - 22);
-        let thermostat = self.in_ha(&a.thermostat);
-        let setpoint = self.in_ha(&a.setpoint);
-        let has_left = thermostat.is_some() || setpoint.is_some();
+        let thermostat_on = self.is_on(Control::Thermostat);
+        let usable = self.thermostat_usable();
+        let current_mode = self.effective(Control::Mode).and_then(|m| Mode::parse(&m));
+        let in_auto = current_mode == Some(Mode::Auto);
+        // Without a temperature the thermostat's controls are hidden, unless it's on: then
+        // there's a way back to Continuous in their place.
+        let has_left = usable || thermostat_on;
         let left = Rect::new(body.x, body.y, 600, body.h);
         let right = if has_left { Rect::new(body.x + 632, body.y, body.w - 632, body.h) } else { body };
 
-        // Auto needs the thermostat, so Continuous is greyed out in Auto, and Auto in Continuous.
-        let current_mode = self.effective(&a.mode).map(str::to_string);
-        let in_auto = current_mode.as_deref() == Some(a.mode_options.auto.as_str());
-        let continuous = thermostat.as_ref().is_some_and(|t| self.effective(t) != Some("on"));
-
-        if has_left {
-            let mut setpoint_rect = left;
-            let thermostat_on = match &thermostat {
-                Some(t) => {
-                    let is_on = self.effective(t) == Some("on");
-                    let toggle = Rect::new(left.x, left.y, left.w, 96);
-                    let choices = [
-                        Choice { label: "Continuous", icon: None, selected: !is_on, enabled: !in_auto },
-                        Choice { label: "Thermostat", icon: None, selected: is_on, enabled: true },
-                    ];
-                    let segs = draw::segmented(&mut self.canvas, &mut self.fonts, toggle, &choices, 30);
-                    for ((seg, value), choice) in segs.into_iter().zip(["off", "on"]).zip(&choices) {
-                        if choice.enabled {
-                            self.hits.push(Hit {
-                                rect: seg,
-                                tap: Tap::Set { entity: t.clone(), desired: value.into(), call: set_call(t, value) },
-                            });
-                        }
-                    }
-                    setpoint_rect = Rect::new(left.x, left.y + 116, left.w, left.h - 116);
-                    is_on
-                }
-                None => true,
-            };
-            if let (true, Some(sp)) = (thermostat_on, &setpoint) {
-                if let Some(now) = self.in_ha(&a.thermostat_temperature) {
-                    let line_h = 52;
-                    let box_rect = Rect::new(setpoint_rect.x, setpoint_rect.y, setpoint_rect.w, setpoint_rect.h - line_h);
-                    self.draw_setpoint(box_rect, sp, a.setpoint_step);
-                    let value = self.entities.get(&now).and_then(|s| s.number());
-                    let from = self.selected_room().unwrap_or_else(|| "average".into());
-                    let text = format!("Now {} · {from}", value.map_or("--.-°".to_string(), |v| format!("{v:.1}°")));
-                    let text = self.fonts.ellipsize(&text, 28, Weight::Regular, setpoint_rect.w);
-                    let baseline = setpoint_rect.bottom() - 8;
-                    self.fonts.draw_centered(&mut self.canvas, &text, 28, Weight::Regular, setpoint_rect.x + setpoint_rect.w / 2, baseline, DARK_GRAY);
-                } else {
-                    self.draw_setpoint(setpoint_rect, sp, a.setpoint_step);
+        if usable {
+            // Auto needs the thermostat, so Continuous is greyed out in Auto, and Auto in Continuous.
+            let toggle = Rect::new(left.x, left.y, left.w, 96);
+            let choices = [
+                Choice { label: "Continuous", icon: None, selected: !thermostat_on, enabled: !in_auto },
+                Choice { label: "Thermostat", icon: None, selected: thermostat_on, enabled: true },
+            ];
+            let segs = draw::segmented(&mut self.canvas, &mut self.fonts, toggle, &choices, 30);
+            for ((seg, value), choice) in segs.into_iter().zip(["OFF", "ON"]).zip(&choices) {
+                if choice.enabled {
+                    self.hits.push(Hit { rect: seg, tap: Tap::Set { key: Control::Thermostat, desired: value.into() } });
                 }
             }
+            let setpoint_rect = Rect::new(left.x, left.y + 116, left.w, left.h - 116);
+            if thermostat_on {
+                let line_h = 52;
+                let box_rect = Rect::new(setpoint_rect.x, setpoint_rect.y, setpoint_rect.w, setpoint_rect.h - line_h);
+                self.draw_setpoint(box_rect);
+                let from = self.selected_room().unwrap_or_else(|| "average".into());
+                let now = state.thermostat_temperature.map_or("--.-°".to_string(), |v| format!("{v:.1}°"));
+                let text = self.fonts.ellipsize(&format!("Now {now} · {from}"), 28, Weight::Regular, setpoint_rect.w);
+                let baseline = setpoint_rect.bottom() - 8;
+                self.fonts.draw_centered(&mut self.canvas, &text, 28, Weight::Regular, setpoint_rect.x + setpoint_rect.w / 2, baseline, DARK_GRAY);
+            }
+        } else if thermostat_on {
+            self.draw_thermostat_stuck(left, in_auto, state.mqtt);
         }
 
         // Mode tiles, 2×2.
         let fan_h = 96;
         let modes = Rect::new(right.x, right.y, right.w, right.h - fan_h - 20);
-        let mode_options = self.entities.get(&a.mode).map(|s| s.options().iter().map(|o| o.to_string()).collect::<Vec<_>>()).unwrap_or_default();
         let (tw, th) = ((modes.w - 16) / 2, (modes.h - 16) / 2);
-        let mo = &a.mode_options;
         // In Auto, the tile says which way it's working.
         let auto_label = match self.auto_direction().filter(|_| in_auto) {
             Some(dir) => format!("Auto · {dir}"),
             None => "Auto".to_string(),
         };
-        for (i, (label, icon, option)) in [
-            ("Heat", Icon::Flame, &mo.heat),
-            ("Cool", Icon::Snowflake, &mo.cool),
-            ("Fan", Icon::Fan, &mo.fan),
-            (auto_label.as_str(), Icon::Auto, &mo.auto),
+        for (i, (label, icon, mode)) in [
+            ("Heat", Icon::Flame, Mode::Heat),
+            ("Cool", Icon::Snowflake, Mode::Cool),
+            ("Fan", Icon::Fan, Mode::FanOnly),
+            (auto_label.as_str(), Icon::Auto, Mode::Auto),
         ]
         .into_iter()
         .enumerate()
         {
             let rect = Rect::new(modes.x + (i as i32 % 2) * (tw + 16), modes.y + (i as i32 / 2) * (th + 16), tw, th);
-            let is_auto = option == &mo.auto;
-            let enabled = (mode_options.is_empty() || mode_options.contains(option)) && !(is_auto && continuous);
-            let selected = current_mode.as_deref() == Some(option.as_str());
+            let selected = current_mode == Some(mode);
+            let enabled = selected || mode != Mode::Auto || (thermostat_on && usable);
             draw::tile(&mut self.canvas, &mut self.fonts, rect, &Choice { label, icon: Some(icon), selected, enabled }, 30);
             if enabled {
-                self.hits.push(Hit {
-                    rect,
-                    tap: Tap::Set { entity: a.mode.clone(), desired: option.clone(), call: set_call(&a.mode, option) },
-                });
+                self.hits.push(Hit { rect, tap: Tap::Set { key: Control::Mode, desired: mode.name().into() } });
             }
         }
 
         // Fan speed.
         let fan_rect = Rect::new(right.x, right.bottom() - fan_h, right.w, fan_h);
-        let current_fan = self.effective(&a.fan).map(str::to_string);
-        let fo = &a.fan_options;
-        let speeds = [("Low", &fo.low), ("Medium", &fo.medium), ("High", &fo.high)];
-        let choices: Vec<Choice> = speeds
-            .iter()
-            .map(|(label, option)| Choice { label, icon: None, selected: current_fan.as_deref() == Some(option.as_str()), enabled: true })
-            .collect();
+        let current_fan = self.effective(Control::Fan).and_then(|f| Fan::parse(&f));
+        let speeds = [Fan::Low, Fan::Medium, Fan::High];
+        let choices: Vec<Choice> =
+            speeds.iter().map(|f| Choice { label: f.name(), icon: None, selected: current_fan == Some(*f), enabled: true }).collect();
         let segs = draw::segmented(&mut self.canvas, &mut self.fonts, fan_rect, &choices, 30);
-        for (seg, (_, option)) in segs.into_iter().zip(speeds) {
-            self.hits.push(Hit {
-                rect: seg,
-                tap: Tap::Set { entity: a.fan.clone(), desired: option.clone(), call: set_call(&a.fan, option) },
-            });
+        for (seg, fan) in segs.into_iter().zip(speeds) {
+            self.hits.push(Hit { rect: seg, tap: Tap::Set { key: Control::Fan, desired: fan.name().into() } });
         }
     }
 
-    fn draw_setpoint(&mut self, r: Rect, entity: &str, step: f64) {
+    /// In place of the thermostat's controls while it's on but has no temperature to go by
+    /// (so the unit sits idle): why, and a way to run without it.
+    fn draw_thermostat_stuck(&mut self, r: Rect, in_auto: bool, ha_reachable: bool) {
         self.canvas.stroke_round_rect(r, 20.0, 3.0, BLACK);
-        let value = self.effective(entity).and_then(|s| s.parse::<f64>().ok());
-        let attrs = self.entities.get(entity);
-        let min = attrs.and_then(|s| s.attr_f64("min")).unwrap_or(f64::MIN);
-        let max = attrs.and_then(|s| s.attr_f64("max")).unwrap_or(f64::MAX);
+        let inner = Rect::new(r.x + 32, r.y + 28, r.w - 64, r.h - 56);
+        let mut y = inner.y;
+        let (a, d) = self.fonts.line_metrics(36, Weight::Bold);
+        self.fonts.draw(&mut self.canvas, "No room temperature", 36, Weight::Bold, inner.x, y + a, BLACK);
+        y += a + d + 12;
+        let why = if !ha_reachable {
+            "The aircon can't reach Home Assistant, so the thermostat has nothing to go by."
+        } else if self.selected_room().is_some() {
+            "The thermostat's room has no recent reading. Tap another room above, or run continuously."
+        } else {
+            "No recent readings from the rooms, so the thermostat has nothing to go by."
+        };
+        let (a, d) = self.fonts.line_metrics(28, Weight::Regular);
+        for line in self.fonts.wrap(why, 28, Weight::Regular, inner.w).into_iter().take(4) {
+            self.fonts.draw(&mut self.canvas, &line, 28, Weight::Regular, inner.x, y + a, DARK_GRAY);
+            y += a + d + 4;
+        }
+        let button = Rect::new(inner.x, inner.bottom() - 96, inner.w, 96);
+        if in_auto {
+            let text = "Pick Heat, Cool or Fan to run without it";
+            let text = self.fonts.ellipsize(text, 26, Weight::Regular, inner.w);
+            let baseline = centred_baseline(&self.fonts, button, 26, Weight::Regular);
+            self.fonts.draw(&mut self.canvas, &text, 26, Weight::Regular, inner.x, baseline, DARK_GRAY);
+        } else {
+            let choice = Choice { label: "Run continuously", icon: None, selected: false, enabled: true };
+            draw::tile(&mut self.canvas, &mut self.fonts, button, &choice, 30);
+            self.hits.push(Hit { rect: button, tap: Tap::Set { key: Control::Thermostat, desired: "OFF".into() } });
+        }
+    }
+
+    fn draw_setpoint(&mut self, r: Rect) {
+        self.canvas.stroke_round_rect(r, 20.0, 3.0, BLACK);
+        let value = self.effective(Control::Setpoint).and_then(|s| s.parse::<f64>().ok());
+        let (min, max, step) = (f64::from(link::SETPOINT_MIN), f64::from(link::SETPOINT_MAX), f64::from(link::SETPOINT_STEP));
         let size = 112;
         let cy = r.y + r.h / 2;
         let minus = Rect::new(r.x + 24, cy - size / 2, size, size);
@@ -528,11 +503,7 @@ impl App {
             let target = value.map(|v| ((v + delta) / step).round() * step).filter(|t| *t >= min && *t <= max);
             draw::round_button(&mut self.canvas, rect, icon, target.is_some());
             if let Some(t) = target {
-                let desired = format!("{t}");
-                self.hits.push(Hit {
-                    rect,
-                    tap: Tap::Set { entity: entity.to_string(), desired: desired.clone(), call: set_call(entity, &desired) },
-                });
+                self.hits.push(Hit { rect, tap: Tap::Set { key: Control::Setpoint, desired: format_number(t as f32) } });
             }
         }
     }
@@ -586,25 +557,6 @@ impl App {
             let (a, d) = self.fonts.line_metrics(*px, *weight);
             self.fonts.draw(&mut self.canvas, line, *px, *weight, text_x, y + a, BLACK);
             y += a + d;
-        }
-    }
-
-    /// The aircon panel's error card: icon, title, detail and an optional footnote.
-    fn draw_aircon_message(&mut self, r: Rect, title: &str, detail: &str, foot: Option<&str>) {
-        let cx = r.x + r.w / 2;
-        let mut y = r.y + (r.h - 320) / 2;
-        icons::draw_aircon_alert(&mut self.canvas, cx - 66, y, 132, BLACK, WHITE);
-        y += 132 + 18;
-        let (a, d) = self.fonts.line_metrics(52, Weight::Bold);
-        self.fonts.draw_centered(&mut self.canvas, title, 52, Weight::Bold, cx, y + a, BLACK);
-        y += a + d + 18;
-        let (a, d) = self.fonts.line_metrics(30, Weight::Regular);
-        let detail = self.fonts.ellipsize(detail, 30, Weight::Regular, r.w - 80);
-        self.fonts.draw_centered(&mut self.canvas, &detail, 30, Weight::Regular, cx, y + a, DARK_GRAY);
-        y += a + d + 14;
-        if let Some(foot) = foot {
-            let (a, _) = self.fonts.line_metrics(26, Weight::Regular);
-            self.fonts.draw_centered(&mut self.canvas, foot, 26, Weight::Regular, cx, y + a, DARK_GRAY);
         }
     }
 }

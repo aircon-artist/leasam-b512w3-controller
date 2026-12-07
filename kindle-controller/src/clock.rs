@@ -41,7 +41,8 @@ pub fn civil_from_days(z: i64) -> (i64, u32, u32) {
 }
 
 /// (year, month, day) to days since 1970-01-01.
-pub fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
+#[cfg(test)]
+fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = y.div_euclid(400);
     let yoe = y.rem_euclid(400);
@@ -49,41 +50,6 @@ pub fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
     let doy = (153 * mp + 2) / 5 + i64::from(d) - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     era * 146_097 + doe - 719_468
-}
-
-/// `2026-11-10T03:00:00Z`
-pub fn iso_utc(epoch: f64) -> String {
-    let secs = epoch.floor() as i64;
-    let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
-    let (y, m, d) = civil_from_days(days);
-    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", rem / 3600, rem / 60 % 60, rem % 60)
-}
-
-/// Parses `YYYY-MM-DDTHH:MM[:SS[.fff]]` with `Z`, `±HH:MM` or no zone (taken as UTC).
-pub fn parse_iso(s: &str) -> Option<f64> {
-    let s = s.trim();
-    let num = |a: usize, b: usize| s.get(a..b)?.parse::<i64>().ok();
-    let (y, mo, d) = (num(0, 4)?, num(5, 7)?, num(8, 10)?);
-    let (h, mi) = (num(11, 13)?, num(14, 16)?);
-    let mut rest = &s[16..];
-    let mut sec = 0.0;
-    if let Some(r) = rest.strip_prefix(':') {
-        let end = r.find(|c: char| !(c.is_ascii_digit() || c == '.')).unwrap_or(r.len());
-        sec = r[..end].parse().ok()?;
-        rest = &r[end..];
-    }
-    let offset = match rest {
-        "" | "Z" => 0,
-        r if r.len() >= 6 && (r.starts_with('+') || r.starts_with('-')) => {
-            let sign = if r.starts_with('-') { -1 } else { 1 };
-            let oh: i64 = r.get(1..3)?.parse().ok()?;
-            let om: i64 = r.get(4..6)?.parse().ok()?;
-            sign * (oh * 3600 + om * 60)
-        }
-        _ => return None,
-    };
-    let days = days_from_civil(y, mo as u32, d as u32);
-    Some((days * 86_400 + h * 3600 + mi * 60 - offset) as f64 + sec)
 }
 
 /// Local (hour, minute) for a Unix time, using the system time zone (`TZ` or
@@ -120,15 +86,5 @@ mod tests {
             let (y, m, d) = civil_from_days(days);
             assert_eq!(days_from_civil(y, m, d), days);
         }
-    }
-
-    #[test]
-    fn iso_round_trips_and_offsets() {
-        let t = 1_794_284_000.0;
-        assert_eq!(parse_iso(&iso_utc(t)), Some(t));
-        assert_eq!(parse_iso("2026-11-10T03:00:00+00:00"), parse_iso("2026-11-10T14:00:00+11:00"));
-        assert_eq!(parse_iso("2026-11-10T03:00:00.5Z"), Some(parse_iso("2026-11-10T03:00:00Z").unwrap() + 0.5));
-        assert_eq!(parse_iso("2026-11-10T03:00"), parse_iso("2026-11-10T03:00:00Z"));
-        assert_eq!(parse_iso("nonsense"), None);
     }
 }

@@ -1,0 +1,3 @@
+dependencies:
+  # Espressif's CDC-ACM host class driver (on top of ESP-IDF's USB Host Library).
+  espressif/usb_host_cdc_acm: "^2.0.0"

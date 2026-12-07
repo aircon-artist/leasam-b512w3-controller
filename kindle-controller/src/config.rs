@@ -8,19 +8,24 @@ use serde::Deserialize;
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
-    pub home_assistant: HaConfig,
     #[serde(default)]
-    pub device: DeviceConfig,
+    pub link: LinkConfig,
     #[serde(default)]
     pub display: DisplayConfig,
     #[serde(default)]
     pub touch: TouchConfig,
     #[serde(default)]
     pub framework: FrameworkConfig,
-    #[serde(default)]
-    pub dashboard: DashboardConfig,
-    #[serde(default)]
-    pub aircon: AirconConfig,
+    /// Sections from before the USB link, when the controller talked to Home Assistant
+    /// itself. Accepted so older config files still load; their contents are ignored.
+    #[serde(rename = "home_assistant")]
+    old_home_assistant: Option<toml::Value>,
+    #[serde(rename = "device")]
+    old_device: Option<toml::Value>,
+    #[serde(rename = "dashboard")]
+    old_dashboard: Option<toml::Value>,
+    #[serde(rename = "aircon")]
+    old_aircon: Option<toml::Value>,
 }
 
 impl Config {
@@ -33,40 +38,33 @@ impl Config {
     pub fn parse(text: &str) -> Result<Self> {
         Ok(toml::from_str(text)?)
     }
+
+    /// The names of sections that are no longer used, to warn about.
+    pub fn old_sections(&self) -> Vec<&'static str> {
+        [
+            ("home_assistant", &self.old_home_assistant),
+            ("device", &self.old_device),
+            ("dashboard", &self.old_dashboard),
+            ("aircon", &self.old_aircon),
+        ]
+        .into_iter()
+        .filter(|(_, v)| v.is_some())
+        .map(|(n, _)| n)
+        .collect()
+    }
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct HaConfig {
-    /// Base URL, e.g. `http://192.168.1.10:8123`. Plain HTTP only for now.
-    pub url: String,
-    /// Long-lived access token (HA profile page → Security).
-    pub token: String,
-    /// How often to push battery / uptime / Wi-Fi to HA.
-    #[serde(default = "default_diagnostics_interval")]
-    pub diagnostics_interval_secs: u64,
-}
-
-fn default_diagnostics_interval() -> u64 {
-    300
-}
-
-/// How the controller registers itself with HA's mobile_app integration.
+/// The USB link to the aircon board.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-pub struct DeviceConfig {
-    pub name: String,
-    pub manufacturer: String,
-    pub model: String,
+pub struct LinkConfig {
+    /// The serial gadget's device (set up by `bin/usb-gadget.sh`).
+    pub device: PathBuf,
 }
 
-impl Default for DeviceConfig {
+impl Default for LinkConfig {
     fn default() -> Self {
-        Self {
-            name: "Aircon Wall Controller".into(),
-            manufacturer: "Amazon".into(),
-            model: "Kindle Paperwhite (10th gen)".into(),
-        }
+        Self { device: "/dev/ttyGS0".into() }
     }
 }
 
@@ -149,220 +147,57 @@ impl Default for FrameworkConfig {
     }
 }
 
-/// What the top half of the screen shows.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct DashboardConfig {
-    /// A `weather.*` entity, for current conditions and the 24-hour forecast.
-    pub weather: Option<String>,
-    /// No longer used: rooms are set up in HA (the "Aircon rooms" blueprint) and read from
-    /// the aircon's Rooms entity. Accepted so older config files still load.
-    #[serde(rename = "rooms")]
-    pub old_rooms: Option<toml::Value>,
-}
-
-/// The aircon's entities in HA. Entities that HA doesn't have are left off the screen, so
-/// the thermostat ones can stay at their defaults with firmware that lacks them.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct AirconConfig {
-    /// Name of the HA device the aircon's power/mode/fan/lockout/no-flow entities are on. When set,
-    /// they're found on that device by what they are, so the controller keeps working if
-    /// HA gives them new ids (e.g. `switch.aircon_power_2` after the device is re-added).
-    /// The ids below are then only tried first.
-    pub device: Option<String>,
-    /// switch / input_boolean: on/off.
-    pub power: String,
-    /// select / input_select: heat, cool, fan, auto.
-    pub mode: String,
-    /// select / input_select: low, medium, high.
-    pub fan: String,
-    /// sensor: seconds until the compressor may start again.
-    pub compressor_lockout: Option<String>,
-    /// binary_sensor (device class problem): on = the building's condenser-water pump isn't
-    /// proving flow, so the firmware keeps the whole unit off. While it's on, an error panel
-    /// takes the place of the aircon controls. Missing or unavailable counts as no error.
-    pub no_flow: Option<String>,
-    /// switch / input_boolean: on = thermostat (set point), off = continuous.
-    pub thermostat: Option<String>,
-    /// number / input_number: the set point.
-    pub setpoint: Option<String>,
-    /// select: "Average" or the room the thermostat goes by.
-    pub thermostat_room: Option<String>,
-    /// sensor: what the unit is really doing: Off, Heating, Cooling, Fan or No flow.
-    /// Subscribed to, but not shown: the no-flow panel goes by `no_flow` instead.
-    pub operation: Option<String>,
-    /// sensor: which way Auto is working: Heat or Cool.
-    pub auto_direction: Option<String>,
-    /// No longer used: replaced by `operation`. Accepted so older config files still load.
-    #[serde(rename = "actual_power")]
-    pub old_actual_power: Option<toml::Value>,
-    /// sensor: what the thermostat is doing, e.g. "Idle: at set point".
-    pub thermostat_status: Option<String>,
-    /// sensor: the temperature the thermostat is working from.
-    pub thermostat_temperature: Option<String>,
-    /// sensor whose `rooms` attribute lists the rooms and their temperature sensors.
-    pub rooms: Option<String>,
-    /// How far one tap of − / + moves the set point.
-    pub setpoint_step: f64,
-    /// The select's option names for each mode.
-    pub mode_options: ModeOptions,
-    /// The select's option names for each fan speed.
-    pub fan_options: FanOptions,
-}
-
-impl AirconConfig {
-    /// The configured entity ids, before looking for them on the device.
-    pub fn ids(&self) -> crate::ha::resolve::AirconIds {
-        crate::ha::resolve::AirconIds {
-            power: self.power.clone(),
-            mode: self.mode.clone(),
-            fan: self.fan.clone(),
-            compressor_lockout: self.compressor_lockout.clone(),
-            no_flow: self.no_flow.clone(),
-            thermostat: self.thermostat.clone(),
-            setpoint: self.setpoint.clone(),
-            thermostat_room: self.thermostat_room.clone(),
-            operation: self.operation.clone(),
-            auto_direction: self.auto_direction.clone(),
-            thermostat_status: self.thermostat_status.clone(),
-            thermostat_temperature: self.thermostat_temperature.clone(),
-            rooms: self.rooms.clone(),
-        }
-    }
-
-    /// Uses `ids` from now on.
-    pub fn set_ids(&mut self, ids: crate::ha::resolve::AirconIds) {
-        self.power = ids.power;
-        self.mode = ids.mode;
-        self.fan = ids.fan;
-        self.compressor_lockout = ids.compressor_lockout;
-        self.no_flow = ids.no_flow;
-        self.thermostat = ids.thermostat;
-        self.setpoint = ids.setpoint;
-        self.thermostat_room = ids.thermostat_room;
-        self.operation = ids.operation;
-        self.auto_direction = ids.auto_direction;
-        self.thermostat_status = ids.thermostat_status;
-        self.thermostat_temperature = ids.thermostat_temperature;
-        self.rooms = ids.rooms;
-    }
-}
-
-impl Default for AirconConfig {
-    fn default() -> Self {
-        Self {
-            device: None,
-            power: "switch.aircon_power".into(),
-            mode: "select.aircon_mode".into(),
-            fan: "select.aircon_fan_speed".into(),
-            compressor_lockout: Some("sensor.aircon_compressor_lockout".into()),
-            no_flow: Some("binary_sensor.aircon_no_flow".into()),
-            thermostat: Some("switch.aircon_thermostat".into()),
-            setpoint: Some("number.aircon_set_point".into()),
-            thermostat_room: Some("select.aircon_thermostat_room".into()),
-            operation: Some("sensor.aircon_operation".into()),
-            auto_direction: Some("sensor.aircon_auto_direction".into()),
-            old_actual_power: None,
-            thermostat_status: Some("sensor.aircon_thermostat_status".into()),
-            thermostat_temperature: Some("sensor.aircon_thermostat_temperature".into()),
-            rooms: Some("sensor.aircon_rooms".into()),
-            setpoint_step: 0.5,
-            mode_options: ModeOptions::default(),
-            fan_options: FanOptions::default(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct ModeOptions {
-    pub heat: String,
-    pub cool: String,
-    pub fan: String,
-    pub auto: String,
-}
-
-impl Default for ModeOptions {
-    fn default() -> Self {
-        Self { heat: "Heat".into(), cool: "Cool".into(), fan: "Fan only".into(), auto: "Auto".into() }
-    }
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct FanOptions {
-    pub low: String,
-    pub medium: String,
-    pub high: String,
-}
-
-impl Default for FanOptions {
-    fn default() -> Self {
-        Self { low: "Low".into(), medium: "Medium".into(), high: "High".into() }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn minimal_config_uses_defaults() {
-        let c = Config::parse(
-            r#"
-            [home_assistant]
-            url = "http://192.168.1.10:8123"
-            token = "abc"
-            "#,
-        )
-        .unwrap();
-        assert_eq!(c.home_assistant.diagnostics_interval_secs, 300);
+    fn empty_config_uses_defaults() {
+        let c = Config::parse("").unwrap();
         assert_eq!(c.framework.mode, FrameworkMode::Stop);
-        assert_eq!(c.aircon.setpoint_step, 0.5);
-        assert_eq!(c.aircon.mode_options.fan, "Fan only");
-        assert_eq!(c.aircon.rooms.as_deref(), Some("sensor.aircon_rooms"));
-        assert_eq!(c.aircon.no_flow.as_deref(), Some("binary_sensor.aircon_no_flow"));
         assert_eq!(c.display.rotation, 90);
-        assert_eq!(c.device.name, "Aircon Wall Controller");
+        assert_eq!(c.link.device, PathBuf::from("/dev/ttyGS0"));
+        assert!(c.old_sections().is_empty());
     }
 
     #[test]
     fn example_config_parses() {
         let c = Config::parse(include_str!("../config.example.toml")).unwrap();
         assert_eq!(c.framework.mode, FrameworkMode::Stop);
-        assert_eq!(c.aircon.no_flow.as_deref(), Some("binary_sensor.aircon_no_flow"));
-        assert!(c.dashboard.old_rooms.is_none());
+        assert!(c.old_sections().is_empty());
     }
 
     #[test]
-    fn old_room_lists_still_load() {
+    fn old_home_assistant_configs_still_load() {
         let c = Config::parse(
             r#"
             [home_assistant]
             url = "http://192.168.1.10:8123"
             token = "abc"
+            [device]
+            name = "Wall"
+            [dashboard]
+            weather = "weather.home"
             [[dashboard.rooms]]
             name = "Lounge"
             sensor = "sensor.lounge"
+            [aircon]
+            power = "switch.aircon_power"
+            [aircon.mode_options]
+            heat = "Heat"
+            [display]
+            rotation = 270
             "#,
         )
         .unwrap();
-        assert!(c.dashboard.old_rooms.is_some());
+        assert_eq!(c.display.rotation, 270);
+        assert_eq!(c.old_sections(), ["home_assistant", "device", "dashboard", "aircon"]);
     }
 
     #[test]
-    fn old_actual_power_still_loads() {
-        let c = Config::parse(
-            r#"
-            [home_assistant]
-            url = "http://192.168.1.10:8123"
-            token = "abc"
-            [aircon]
-            actual_power = "binary_sensor.aircon_actual_power"
-            "#,
-        )
-        .unwrap();
-        assert_eq!(c.aircon.operation.as_deref(), Some("sensor.aircon_operation"));
+    fn unknown_sections_are_still_errors() {
+        assert!(Config::parse("[displya]
+rotation = 90
+").is_err());
     }
 }

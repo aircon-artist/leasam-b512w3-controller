@@ -1,0 +1,36 @@
+[package]
+name = "aircon-firmware"
+version = "2.0.0"
+edition = "2024"
+description = "ESP32-S3 firmware for the v2 aircon + Kindle wall controller board"
+publish = false
+
+[[bin]]
+name = "aircon-firmware"
+harness = false # no test harness on the device: the logic is tested in aircon-control
+
+[dependencies]
+aircon-control = { path = "../aircon-control" }
+aircon-link = { path = "../aircon-link" }
+anyhow = "1"
+log = "0.4"
+serde_json = "1"
+esp-idf-svc = { version = "0.54", features = ["critical-section"] }
+
+[build-dependencies]
+embuild = "0.33.7"
+toml = "0.9"
+
+[profile.release]
+opt-level = "s"
+debug = true # symbols don't go into flash, and make backtraces readable
+
+[profile.dev]
+debug = true
+opt-level = "z"
+
+# The USB link's C side (USB host + CDC-ACM driver), with bindings in esp_idf_svc::sys::usb_link.
+[[package.metadata.esp-idf-sys.extra_components]]
+component_dirs = ["components/usb_link"]
+bindings_header = "components/usb_link/usb_link.h"
+bindings_module = "usb_link"

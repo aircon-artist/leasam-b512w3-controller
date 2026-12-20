@@ -71,8 +71,9 @@ HOLE_TO_SCREW = 8.0   # cable hole's right edge to the right-hand screw centre
 OUTER_R = 5.0         # case corner radius
 BASE_CHAMFER = 0.4    # elephant's-foot chamfer on the wall side
 # v2 PCB screw bosses (narrow only): the board hangs off the Kindle's micro-USB plug, so it is screwed down
-# with M2 x 5 self-tapping screws. Positions match the mounting slots H1-H3 in v2/aircon-v2.kicad_pcb.
-PCB_BOSSES = [(30.6, 32.0), (45.5, 7.5), (37.8, -35.75)]
+# with M2 x 5 self-tapping screws. Positions are the mounting slots H1-H3 in v2/aircon-v2.kicad_pcb shifted
+# 1.1 mm in x: the seated plug leaves the board edge 3.9 mm from the Kindle, not the 2.8 mm the layout assumed.
+PCB_BOSSES = [(31.7, 32.0), (46.6, 7.5), (38.9, -35.75)]
 PCB_BOSS_D = 5.0
 PCB_BOSS_H = 2.75     # panel top to the PCB underside: the mid-mount plug (centreline ~0.25 mm above
                       # the PCB top) lines up with a port centred on the Kindle's 8.4 mm thickness

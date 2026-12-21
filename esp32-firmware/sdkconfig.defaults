@@ -29,7 +29,16 @@ CONFIG_ESP_TASK_WDT_PANIC=y
 CONFIG_LWIP_LOCAL_HOSTNAME="aircon"
 
 # Discovery messages and HA's forecast replies are bigger than the defaults.
+# (The MQTT options below only apply with MQTT_USE_CUSTOM_CONFIG.)
+CONFIG_MQTT_USE_CUSTOM_CONFIG=y
 CONFIG_MQTT_BUFFER_SIZE=2048
+# The firmware publishes with enqueue(), and esp-mqtt sends one queued message per pass
+# of its task loop, which waits up to MQTT_POLL_READ_TIMEOUT_MS for incoming data. At the
+# default 1 s, the ~120 messages queued on connect (discovery + states, then "online"
+# last) took minutes and the tail expired after 30 s, so HA never saw "online". 50 ms
+# drains them in a few seconds; the longer expiry is a margin for slow Wi-Fi.
+CONFIG_MQTT_POLL_READ_TIMEOUT_MS=50
+CONFIG_MQTT_OUTBOX_EXPIRED_TIMEOUT_MS=60000
 
 # A newly flashed OTA image must prove itself (connect to MQTT) or it's rolled back.
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y

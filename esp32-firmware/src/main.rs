@@ -64,6 +64,13 @@ const WIFI_REBOOT_MS: u64 = 5 * 60_000;
 /// 15 dBm, in 0.25 dBm units: moderate peak current with better uplink margin than 8.5 dBm.
 const WIFI_TX_POWER: i8 = 60;
 
+/// The USB host (the Kindle link) takes the S3's only USB PHY. Until then the chip's
+/// USB-Serial/JTAG stays up on J2, so `esptool --before default_reset` can force download
+/// mode over USB after any reset. That's the only way to reflash a build that never
+/// reaches MQTT, because BOOT (IO0) is shorted to 3V3 under the module. Costs nothing: the
+/// Kindle's 5 V only comes on after `TAB_BOOT_DELAY_MS` (also 30 s) anyway.
+const USB_ESCAPE_WINDOW_MS: u64 = 30_000;
+
 const AUX_PUBLISH_MS: u64 = 10_000;
 const RSSI_PUBLISH_MS: u64 = 30_000;
 const UPTIME_PUBLISH_MS: u64 = 60_000;
@@ -705,7 +712,15 @@ fn main() -> Result<()> {
 
     let (tx, rx) = channel::<Event>();
     let shared = hw::start_sampler(tx.clone())?;
-    link::start(tx.clone())?;
+    let link_tx = tx.clone();
+    std::thread::Builder::new().name("link_start".into()).stack_size(6144).spawn(move || {
+        info!("USB escape window: esptool can reach USB-Serial/JTAG for {} s", USB_ESCAPE_WINDOW_MS / 1000);
+        std::thread::sleep(Duration::from_millis(USB_ESCAPE_WINDOW_MS));
+        match link::start(link_tx) {
+            Ok(()) => info!("USB host started"),
+            Err(e) => warn!("USB host: {e}"),
+        }
+    })?;
 
     // Let the reservoir charge before Wi-Fi's current bursts.
     let vres_at_boot = shared.vres();

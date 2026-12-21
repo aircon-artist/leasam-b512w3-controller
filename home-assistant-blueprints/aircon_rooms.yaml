@@ -23,6 +23,8 @@ blueprint:
               model: Leasam B512W3 replacement
             - integration: mqtt
               model: Leasam B512W3 replacement (breadboard)
+            - integration: mqtt
+              model: Leasam B512W3 replacement v2
     room_1:
       name: Room 1
       input:

@@ -106,7 +106,14 @@ mod imp {
                         continue;
                     }
                     match reader.read(&mut buf) {
-                        Ok(0) => std::thread::sleep(Duration::from_millis(100)), // nobody on the other end
+                        Ok(0) => {
+                            // The board's USB host went away (unplugged, or its 5 V cut):
+                            // the gadget driver hangs the tty up, and a hung-up fd only ever
+                            // reads end-of-file, even once the board is back. Only a fresh
+                            // open sees data again.
+                            info!("{} hung up (the aircon board went away); reopening", device.display());
+                            break;
+                        }
                         Ok(n) => lines.push(&buf[..n], |line| match aircon_link::decode::<ToKindle>(line) {
                             Ok(msg) => on_msg(msg),
                             Err(e) => warn!("bad line from the aircon board ({e})"),

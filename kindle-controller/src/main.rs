@@ -61,6 +61,13 @@ enum AppEvent {
 /// After a fast (black/white) refresh, redraw that area properly this much later.
 const CLEANUP_DELAY: Duration = Duration::from_millis(1500);
 
+/// When the board link drops (usually the cable coming out), the unplug check and the
+/// battery gauge run straight away rather than at the next minute, then once more this much
+/// later. With charge_guard's fixed input limit in place, the battery holds VBUS up after an
+/// unplug, so the charger keeps saying "Charging" until the check turns the adaptive limit
+/// back on, and the driver only notices the unplug a moment after that.
+const BATTERY_RECHECK_AFTER: Duration = Duration::from_secs(3);
+
 fn main() {
     logger::init();
     let code = match parse_args().and_then(|(path, mode)| {
@@ -190,6 +197,7 @@ fn run_ui(config: Config, signals: Option<std::fs::File>) -> Result<Outcome> {
     // Sent straight away when the link comes up, then every minute.
     let mut status_due = true;
     let mut was_link_up = false;
+    let mut battery_recheck_at: Option<Instant> = None;
     // The loop sleeps until an event arrives or something time-based is due (see
     // `App::next_wakeup`), so it doesn't wake the CPU while idle. While the link is up, the
     // board's heartbeat and our pings wake it every few seconds anyway.
@@ -207,7 +215,17 @@ fn run_ui(config: Config, signals: Option<std::fs::File>) -> Result<Outcome> {
         if link_up && !was_link_up {
             status_due = true;
         }
+        // Losing the board usually means the cable came out: check for that now.
+        let link_lost = was_link_up && !link_up;
         was_link_up = link_up;
+
+        let recheck_due = battery_recheck_at.is_some_and(|t| Instant::now() >= t);
+        if link_lost || recheck_due {
+            charge_guard.check_unplug();
+            let (percent, charging) = diagnostics::battery_status();
+            app.set_battery(percent, charging);
+            battery_recheck_at = link_lost.then(|| Instant::now() + BATTERY_RECHECK_AFTER);
+        }
 
         // Wi-Fi: as the board says, or on after a minute without it.
         if let Some(on) = wifi.target(link_up, Instant::now())
@@ -242,6 +260,9 @@ fn run_ui(config: Config, signals: Option<std::fs::File>) -> Result<Outcome> {
         let mut wait = app.next_wakeup().min(aircon_link::PING_INTERVAL.saturating_sub(last_ping.elapsed()));
         if let Some(cleanup) = display.cleanup_in(CLEANUP_DELAY) {
             wait = wait.min(cleanup + Duration::from_millis(10));
+        }
+        if let Some(t) = battery_recheck_at {
+            wait = wait.min(t.saturating_duration_since(Instant::now()));
         }
         match rx.recv_timeout(wait) {
             Ok(AppEvent::Touch(t)) => match app.on_touch(t) {

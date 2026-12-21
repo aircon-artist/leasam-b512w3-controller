@@ -104,6 +104,20 @@ impl ChargeGuard {
         }
     }
 
+    /// Only the unplug half of [`check`](Self::check): turns the adaptive limit back on if
+    /// the fixed limit is in place and VBUS has gone. For when the board link drops, which
+    /// usually means the cable came out, so the Kindle notices without waiting for the
+    /// next minute's check. Leaves the stuck count alone.
+    pub fn check_unplug(&mut self) {
+        let Some(regs) = std::fs::read_to_string(REGISTERS).ok().map(|t| Registers::parse(&t)) else {
+            return;
+        };
+        if regs.get(REG_DCIN_SET) != Some(DCIN_SET_FIXED_100MA) {
+            return;
+        }
+        self.check(true);
+    }
+
     /// What to do now, given this check's readings.
     fn update(&mut self, regs: &Registers, capacity: Option<u8>, vbus_uv: Option<u32>, paused: bool) -> Action {
         let set = regs.get(REG_DCIN_SET);

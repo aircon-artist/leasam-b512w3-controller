@@ -217,18 +217,21 @@ fn no_rooms_means_no_room_chips() {
 }
 
 #[test]
-fn continuous_mode_hides_the_setpoint() {
+fn continuous_mode_greys_out_the_setpoint() {
     let mut app = app();
+    let cont = hit_for(&app, Control::Thermostat, "OFF");
     send_state(&mut app, |s| s.thermostat = false);
     app.render();
     assert!(no_hits_for(&app, Control::Setpoint));
-    hit_for(&app, Control::Thermostat, "ON");
+    // The same button goes back to the thermostat.
+    assert_eq!(hit_for(&app, Control::Thermostat, "ON"), cont);
 }
 
 #[test]
-fn without_a_temperature_the_thermostat_is_hidden() {
-    // Continuous: the thermostat's controls go, and the modes take the whole panel.
+fn without_a_temperature_the_thermostat_is_greyed_out() {
+    // Continuous: no way back to the thermostat, but nothing moves.
     let mut app = app();
+    let heat = hit_for(&app, Control::Mode, "Heat");
     send_state(&mut app, |s| {
         s.thermostat = false;
         s.thermostat_temperature = None;
@@ -237,8 +240,7 @@ fn without_a_temperature_the_thermostat_is_hidden() {
     assert!(no_hits_for(&app, Control::Thermostat));
     assert!(no_hits_for(&app, Control::Setpoint));
     assert!(!has_hit(&app, Control::Mode, "Auto"), "Auto needs the thermostat");
-    let heat = hit_for(&app, Control::Mode, "Heat");
-    assert!(heat.x < 400, "the modes fill the panel");
+    assert_eq!(hit_for(&app, Control::Mode, "Heat"), heat);
 
     // Thermostat on (so the unit sits idle): no set point, but a way back to Continuous.
     send_state(&mut app, |s| {
@@ -254,7 +256,7 @@ fn without_a_temperature_the_thermostat_is_hidden() {
     // Rooms can still be picked: one with a reading is another way out.
     hit_for(&app, Control::ThermostatRoom, "Study");
 
-    // In Auto, Continuous isn't allowed: the panel says to pick a mode instead.
+    // In Auto, Continuous isn't allowed: another mode has to be picked first.
     send_state(&mut app, |s| {
         s.mode = Mode::Auto;
         s.thermostat_temperature = None;
@@ -266,19 +268,27 @@ fn without_a_temperature_the_thermostat_is_hidden() {
 
 #[test]
 fn auto_and_continuous_exclude_each_other() {
-    // In Auto, Continuous can't be picked, but Thermostat and the other modes can.
+    // In Auto, Continuous can't be picked, but the other modes can.
     let mut app = app();
     send_state(&mut app, |s| s.mode = Mode::Auto);
     app.render();
-    assert!(!has_hit(&app, Control::Thermostat, "OFF"));
-    assert!(has_hit(&app, Control::Thermostat, "ON"));
+    assert!(no_hits_for(&app, Control::Thermostat));
     assert!(has_hit(&app, Control::Mode, "Heat"));
 
     // In Continuous, Auto can't be picked.
     send_state(&mut app, |s| s.thermostat = false);
     app.render();
     assert!(!has_hit(&app, Control::Mode, "Auto"));
-    assert!(has_hit(&app, Control::Thermostat, "OFF"));
+    assert!(has_hit(&app, Control::Thermostat, "ON"));
+
+    // Both at once (it shouldn't happen, but the unit would sit idle): either way out works.
+    send_state(&mut app, |s| {
+        s.mode = Mode::Auto;
+        s.thermostat = false;
+    });
+    app.render();
+    assert!(has_hit(&app, Control::Thermostat, "ON"));
+    assert!(has_hit(&app, Control::Mode, "Heat"));
 
     // With the thermostat on, both can.
     send_state(&mut app, |_| {});
@@ -300,7 +310,7 @@ fn auto_direction_shows_in_auto() {
 }
 
 #[test]
-fn idle_chip_replaces_the_lockout_countdown() {
+fn idle_reason_replaces_the_lockout_countdown() {
     let mut app = app();
     send_state(&mut app, |s| {
         s.lockout = 161;
@@ -310,6 +320,39 @@ fn idle_chip_replaces_the_lockout_countdown() {
     assert_eq!(app.lockout_shown(), None);
     send_state(&mut app, |s| s.lockout = 150);
     assert_eq!(app.lockout_shown(), Some(150));
+}
+
+#[test]
+fn status_says_what_the_aircon_is_doing() {
+    use aircon_link::Direction;
+    let status = |f: &dyn Fn(&mut AirconState)| {
+        let mut app = app();
+        send_state(&mut app, f);
+        let (word, detail) = app.status_text();
+        (word, detail.join(" / "))
+    };
+    let plain = |word| (word, String::new());
+    assert_eq!(status(&|s| s.mode = Mode::Heat), plain("Heating"));
+    assert_eq!(status(&|s| s.mode = Mode::Cool), plain("Cooling"));
+    assert_eq!(status(&|s| s.mode = Mode::FanOnly), plain("Fan only"));
+    assert_eq!(status(&|s| s.power = false), plain("Off"));
+    let auto = |dir| status(&move |s: &mut AirconState| (s.mode, s.auto_direction) = (Mode::Auto, dir));
+    assert_eq!(auto(Some(Direction::Heat)), plain("Heating"));
+    assert_eq!(auto(Some(Direction::Cool)), plain("Cooling"));
+    assert_eq!(auto(None), plain("Auto"));
+    assert_eq!(status(&|s| s.thermostat_status = "Idle: at set point".into()), ("Idle", "At set point".into()));
+
+    // The compressor only keeps the unit waiting if it's wanted.
+    let lockout = "Compressor lockout / 02:50".to_string();
+    assert_eq!(status(&|s| s.lockout = 161), ("Waiting", lockout.clone()));
+    assert_eq!(status(&|s| (s.lockout, s.mode) = (161, Mode::FanOnly)), ("Fan only", lockout.clone()));
+    assert_eq!(status(&|s| (s.lockout, s.power) = (161, false)), ("Off", lockout));
+
+    // Taps show straight away.
+    let mut app = app();
+    let power = hit_for(&app, Control::Power, "OFF");
+    tap(&mut app, centre(power));
+    assert_eq!(app.status_text().0, "Off");
 }
 
 #[test]
@@ -461,9 +504,9 @@ fn redraws_within_a_minute_are_identical() {
     send_state(&mut app, |s| s.lockout = 138);
     app.render();
     clock::test_offset::set(0.0);
-    // 138 s shows as 02:20 rather than 03:00, so only the lockout chip may differ.
+    // 138 s shows as 02:20 rather than 03:00, so only the countdown may differ.
     let diff = first.diff_bounds(&app.canvas).expect("the countdown changed");
-    assert!(diff.y >= 480 && diff.h <= 60, "redrew more than the lockout chip: {diff:?}");
+    assert!(diff.y >= 480 && diff.h <= 60, "redrew more than the countdown: {diff:?}");
 }
 
 /// Renders sample screens to raw 8-bit files for eyeballing the layout on a PC:
@@ -515,6 +558,10 @@ fn preview() {
     shot("dashboard", &|_| {}, true);
     shot("continuous", &|s| {
         s.thermostat = false;
+        s.lockout = 0;
+    }, true);
+    shot("off", &|s| {
+        s.power = false;
         s.lockout = 0;
     }, true);
     shot("room_selected", &|s| {

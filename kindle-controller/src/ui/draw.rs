@@ -89,12 +89,28 @@ fn choice_content(canvas: &mut Canvas, fonts: &mut Fonts, r: Rect, c: &Choice, p
     fonts.draw(canvas, c.label, px, weight, x, baseline, color);
 }
 
+/// The big power button: the icon above "On" or "Off", black when on.
+pub fn power_button(canvas: &mut Canvas, fonts: &mut Fonts, r: Rect, on: bool) {
+    const ICON: i32 = 150;
+    const GAP: i32 = 28;
+    const PX: u32 = 56;
+    let (fill, color, label, weight) = if on { (BLACK, WHITE, "On", Weight::Bold) } else { (WHITE, BLACK, "Off", Weight::Regular) };
+    canvas.fill_round_rect(r, 20.0, fill);
+    canvas.stroke_round_rect(r, 20.0, BORDER, BLACK);
+    let label_h = PX as i32;
+    let cx = r.x + r.w / 2;
+    let y = r.y + (r.h - ICON - GAP - label_h) / 2;
+    icons::draw(canvas, Icon::Power, cx - ICON / 2, y, ICON, 1.8 * ICON as f32 / 24.0, color);
+    let baseline = centred_baseline(fonts, Rect::new(r.x, y + ICON + GAP, r.w, label_h), PX, weight);
+    fonts.draw_centered(canvas, label, PX, weight, cx, baseline, color);
+}
+
 /// A circular button with an icon in the middle.
 pub fn round_button(canvas: &mut Canvas, r: Rect, icon: Icon, enabled: bool) {
-    let color = if enabled { BLACK } else { LIGHT_GRAY };
+    let (color, border) = if enabled { (BLACK, BLACK) } else { (MID_GRAY, LIGHT_GRAY) };
     let (cx, cy, rad) = (r.x as f32 + r.w as f32 / 2.0, r.y as f32 + r.h as f32 / 2.0, r.w as f32 / 2.0);
     canvas.fill_disc(cx, cy, rad, WHITE);
-    canvas.stroke_circle(cx, cy, rad, BORDER, color);
+    canvas.stroke_circle(cx, cy, rad, BORDER, border);
     let size = r.w * 45 / 100;
     icons::draw(canvas, icon, r.x + (r.w - size) / 2, r.y + (r.h - size) / 2, size, 2.5 * size as f32 / 24.0, color);
 }

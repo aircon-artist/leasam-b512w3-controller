@@ -482,7 +482,7 @@ impl App {
     }
 
     /// The lockout time to display: rounded up to 10 s, so it changes every 10 s. Not shown
-    /// while the thermostat has the unit idle: the idle chip takes its place.
+    /// while the thermostat has the unit idle: the idle reason takes its place.
     fn lockout_shown(&self) -> Option<u64> {
         if self.idle_reason().is_some() {
             return None;

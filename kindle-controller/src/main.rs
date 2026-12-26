@@ -9,6 +9,9 @@
 //!   aircon-wall-controller [--config PATH] --restore-framework
 //!                                                        give the screen back to the Kindle UI
 //!
+//!   aircon-wall-controller --wifi-test < network.json    try `[wifi] from_board` for a minute
+//!                                                        (see `wifi::test`)
+//!
 //! The config defaults to `config.toml` in the directory above the binary (the KUAL
 //! extension folder).
 
@@ -25,6 +28,7 @@ mod lipc;
 mod logger;
 mod tablet;
 mod ui;
+mod wifi;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -48,6 +52,7 @@ static PANICKED: AtomicBool = AtomicBool::new(false);
 enum Mode {
     Run,
     RestoreFramework,
+    WifiTest,
 }
 
 enum AppEvent {
@@ -71,13 +76,18 @@ const BATTERY_RECHECK_AFTER: Duration = Duration::from_secs(3);
 fn main() {
     logger::init();
     let code = match parse_args().and_then(|(path, mode)| {
+        if mode == Mode::WifiTest {
+            return wifi::test();
+        }
         let config = Config::load(&path)?;
         match mode {
             Mode::RestoreFramework => {
+                wifi::recover();
                 framework::restore(&config.framework);
                 Ok(())
             }
             Mode::Run => run(config),
+            Mode::WifiTest => unreachable!("handled above"),
         }
     }) {
         Ok(()) => 0,
@@ -97,6 +107,7 @@ fn parse_args() -> Result<(PathBuf, Mode)> {
         match arg.as_str() {
             "--config" => config = Some(PathBuf::from(args.next().context("--config needs a path")?)),
             "--restore-framework" => mode = Mode::RestoreFramework,
+            "--wifi-test" => mode = Mode::WifiTest,
             other => bail!("unknown argument {other}"),
         }
     }
@@ -194,6 +205,15 @@ fn run_ui(config: Config, signals: Option<std::fs::File>) -> Result<Outcome> {
     let mut charge = tablet::ChargePause::default();
     let mut wifi = tablet::WifiControl::new(Instant::now());
     let mut wifi_on = tablet::wifi_enabled();
+    // From a run that crashed.
+    wifi::recover();
+    let mut board_wifi = if config.wifi.from_board {
+        Some(wifi::BoardWifi::spawn(wifi::Takeover::new(wifi::Kindle, wifi::Setup::default()))?)
+    } else {
+        None
+    };
+    // Whether `board_wifi` has been told on or off.
+    let mut wifi_told = false;
     // Sent straight away when the link comes up, then every minute.
     let mut status_due = true;
     let mut was_link_up = false;
@@ -229,9 +249,16 @@ fn run_ui(config: Config, signals: Option<std::fs::File>) -> Result<Outcome> {
 
         // Wi-Fi: as the board says, or on after a minute without it.
         if let Some(on) = wifi.target(link_up, Instant::now())
-            && wifi_on != Some(on)
-            && tablet::set_wifi(on)
+            && (wifi_on != Some(on) || (board_wifi.is_some() && !wifi_told))
+            && match &mut board_wifi {
+                Some(b) => {
+                    b.set_on(on);
+                    true
+                }
+                None => tablet::set_wifi(on),
+            }
         {
+            wifi_told = true;
             wifi_on = Some(on);
             status_due = true;
         }
@@ -273,6 +300,9 @@ fn run_ui(config: Config, signals: Option<std::fs::File>) -> Result<Outcome> {
                     backlight.set(on);
                     app.set_backlight_state(backlight.is_on());
                 }
+                Some(UiAction::Setup(on)) => {
+                    link.send(&ToEsp::Setup { on });
+                }
                 Some(UiAction::Exit) => {
                     info!("exit requested from the menu");
                     let detail = match config.framework.mode {
@@ -310,6 +340,11 @@ fn run_ui(config: Config, signals: Option<std::fs::File>) -> Result<Outcome> {
                         charge.apply(percent, t);
                         if charge.is_paused() != before {
                             status_due = true;
+                        }
+                    }
+                    ToKindle::Wifi(net) => {
+                        if let Some(b) = &mut board_wifi {
+                            b.set_network(net.clone());
                         }
                     }
                     _ => {}

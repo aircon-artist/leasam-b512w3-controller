@@ -4,6 +4,11 @@
 
 pub mod discovery;
 pub mod ha;
+pub mod hotspot_test;
+pub mod mdns;
+pub mod net;
+pub mod setup;
+pub mod web;
 pub mod tablet;
 pub mod thermostat;
 pub mod unit;

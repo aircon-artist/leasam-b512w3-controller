@@ -16,6 +16,8 @@ pub struct Config {
     pub touch: TouchConfig,
     #[serde(default)]
     pub framework: FrameworkConfig,
+    #[serde(default)]
+    pub wifi: WifiConfig,
     /// Sections from before the USB link, when the controller talked to Home Assistant
     /// itself. Accepted so older config files still load; their contents are ignored.
     #[serde(rename = "home_assistant")]
@@ -147,6 +149,13 @@ impl Default for FrameworkConfig {
     }
 }
 
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct WifiConfig {
+    /// Join the aircon board's Wi-Fi network rather than the one in the Kindle's settings.
+    pub from_board: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -156,6 +165,7 @@ mod tests {
         let c = Config::parse("").unwrap();
         assert_eq!(c.framework.mode, FrameworkMode::Stop);
         assert_eq!(c.display.rotation, 90);
+        assert!(!c.wifi.from_board);
         assert_eq!(c.link.device, PathBuf::from("/dev/ttyGS0"));
         assert!(c.old_sections().is_empty());
     }

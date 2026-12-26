@@ -261,6 +261,58 @@ impl Default for TabletSettings {
     }
 }
 
+/// How far setting up the board's Wi-Fi from a phone has got.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SetupStage {
+    /// The hotspot is being turned on.
+    Starting,
+    /// Waiting for a phone to join the hotspot.
+    Join,
+    /// A phone has joined, and can open the page.
+    Page,
+    /// Trying the settings from the page.
+    Trying,
+    /// They work, and are saved.
+    Done,
+    /// Setup is over without new settings.
+    Closed,
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Setup {
+    pub stage: SetupStage,
+    /// The hotspot's name and password, and the page's address, once it's on.
+    #[serde(default)]
+    pub ssid: String,
+    #[serde(default)]
+    pub password: String,
+    #[serde(default)]
+    pub url: String,
+    /// The network being tried, or now in use.
+    #[serde(default)]
+    pub network: String,
+    /// Why the last attempt failed, or why setup closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+/// A Wi-Fi network for the Kindle to use. `Debug` leaves the password out.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WifiNetwork {
+    pub ssid: String,
+    /// Empty for an open network.
+    pub password: String,
+}
+
+impl fmt::Debug for WifiNetwork {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:?}", self.ssid)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum ToKindle {
@@ -269,6 +321,10 @@ pub enum ToKindle {
     Rooms { rooms: Vec<Room> },
     Weather(Weather),
     Tablet(TabletSettings),
+    /// How setup is going, when that changes.
+    Setup(Setup),
+    /// The network the board uses. The Kindle uses it too.
+    Wifi(WifiNetwork),
     /// The answer to a `Set`.
     Ack { id: u32, ok: bool, #[serde(default, skip_serializing_if = "Option::is_none")] err: Option<String> },
     /// A message type this side doesn't know (from a newer peer).
@@ -306,6 +362,8 @@ pub enum ToEsp {
     /// Set a control, as if from Home Assistant. Answered with `Ack`.
     Set { id: u32, key: Control, value: String },
     Status(TabletStatus),
+    /// Start setting up Wi-Fi from a phone, or stop. Answered with `Setup`.
+    Setup { on: bool },
     Ping,
     #[serde(other)]
     Unknown,
@@ -413,6 +471,26 @@ mod tests {
         let set = ToEsp::Set { id: 7, key: Control::Power, value: "ON".into() };
         assert_eq!(encode(&set), "{\"t\":\"set\",\"id\":7,\"key\":\"power\",\"value\":\"ON\"}\n");
         assert_eq!(decode::<ToEsp>(encode(&set).trim_end().as_bytes()).unwrap(), set);
+    }
+
+    #[test]
+    fn setup_messages() {
+        let s = Setup {
+            stage: SetupStage::Join,
+            ssid: "Aircon setup".into(),
+            password: "p".into(),
+            url: "http://192.168.71.1".into(),
+            network: String::new(),
+            message: None,
+        };
+        let m = ToKindle::Setup(s);
+        assert_eq!(decode::<ToKindle>(encode(&m).trim_end().as_bytes()).unwrap(), m);
+        let ToKindle::Setup(s) = decode(br#"{"t":"setup","stage":"some_new_stage"}"#).unwrap() else { panic!() };
+        assert_eq!(s.stage, SetupStage::Unknown);
+        assert_eq!(encode(&ToEsp::Setup { on: true }), "{\"t\":\"setup\",\"on\":true}\n");
+        let w = ToKindle::Wifi(WifiNetwork { ssid: "Home".into(), password: "hunter2hunter2".into() });
+        assert_eq!(decode::<ToKindle>(encode(&w).trim_end().as_bytes()).unwrap(), w);
+        assert!(!format!("{w:?}").contains("hunter2"));
     }
 
     #[test]

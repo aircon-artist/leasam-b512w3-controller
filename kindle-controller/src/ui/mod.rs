@@ -3,7 +3,7 @@
 //! `App` decides what's on screen: a "Starting up" screen until the aircon board first
 //! answers over USB, a full-screen error while the link is down, or the dashboard (weather,
 //! rooms and the aircon panel). A ⋮ button in the top-right corner opens a dropdown menu for
-//! the backlight, Wi-Fi, exiting and rebooting.
+//! the backlight, Wi-Fi, setting up Wi-Fi (see `setup`), exiting and rebooting.
 //!
 //! Everything shown comes from the board (`aircon_link::ToKindle`). Taps change what's shown
 //! straight away ("optimistic" state) and send a `Set`; the optimistic state is dropped
@@ -11,6 +11,7 @@
 
 mod dashboard;
 pub mod draw;
+mod setup;
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -33,6 +34,8 @@ pub enum UiAction {
     /// Send the board a `Set`.
     Set { id: u32, key: Control, value: String },
     SetBacklight(bool),
+    /// Ask the board to start setting up Wi-Fi, or stop.
+    Setup(bool),
     Exit,
     Reboot,
 }
@@ -69,11 +72,12 @@ enum Screen {
 enum MenuItem {
     Backlight,
     Wifi,
+    Setup,
     Exit,
     Reboot,
 }
 
-const MENU_ITEMS: [MenuItem; 4] = [MenuItem::Backlight, MenuItem::Wifi, MenuItem::Exit, MenuItem::Reboot];
+const MENU_ITEMS: [MenuItem; 5] = [MenuItem::Backlight, MenuItem::Wifi, MenuItem::Setup, MenuItem::Exit, MenuItem::Reboot];
 
 struct Menu {
     opened: Instant,
@@ -86,6 +90,7 @@ struct Menu {
 enum Tap {
     /// Set `key` to `desired`, showing `desired` meanwhile.
     Set { key: Control, desired: String },
+    Setup(setup::Button),
 }
 
 struct Hit {
@@ -131,6 +136,10 @@ pub struct App {
     hits: Vec<Hit>,
     notice: Option<(String, Instant)>,
     menu: Option<Menu>,
+    /// Shown instead of the dashboard.
+    setup: Option<setup::SetupScreen>,
+    /// When it was last left.
+    setup_left: Option<Instant>,
     backlight_on: Option<bool>,
     battery: (Option<u8>, bool),
     /// Things on screen that change with time, to know when to redraw.
@@ -162,6 +171,8 @@ impl App {
             hits: Vec::new(),
             notice: None,
             menu: None,
+            setup: None,
+            setup_left: None,
             backlight_on: None,
             battery: (None, false),
             shown_clock: String::new(),
@@ -242,6 +253,7 @@ impl App {
         match msg {
             ToKindle::Hello { proto, fw } => {
                 info!("aircon board firmware {fw}, protocol {proto}");
+                self.setup_after_hello();
                 if proto != link::PROTOCOL_VERSION {
                     self.notice = Some((format!("Aircon board speaks protocol {proto}, this controller {}", link::PROTOCOL_VERSION), Instant::now()));
                 }
@@ -302,7 +314,9 @@ impl App {
                 self.notice = Some((format!("Couldn't change {}: {err}", control_label(key)), Instant::now()));
                 self.invalidate(Update::Normal);
             }
-            ToKindle::Ack { .. } | ToKindle::Unknown => {}
+            ToKindle::Setup(s) => self.on_setup(s),
+            // `Wifi` is for the main loop.
+            ToKindle::Ack { .. } | ToKindle::Wifi(_) | ToKindle::Unknown => {}
         }
     }
 
@@ -339,6 +353,8 @@ impl App {
             MenuItem::Wifi if !self.link_up() => "Wi-Fi: on (no aircon link)",
             MenuItem::Wifi if self.is_on(Control::TabletWifi) => "Turn Wi-Fi off",
             MenuItem::Wifi => "Turn Wi-Fi on",
+            MenuItem::Setup if !self.link_up() => "Set up Wi-Fi (no aircon link)",
+            MenuItem::Setup => "Set up Wi-Fi",
             MenuItem::Exit => "Exit controller",
             MenuItem::Reboot if reboot_armed => "Tap again to reboot",
             MenuItem::Reboot => "Reboot",
@@ -366,6 +382,8 @@ impl App {
                     let desired = on_off(!self.is_on(Control::TabletWifi));
                     Some(self.set(Control::TabletWifi, desired.into()))
                 }
+                MenuItem::Setup if !matches!(self.screen, Screen::Dashboard) || self.setup.is_some() => None,
+                MenuItem::Setup => Some(self.start_setup()),
                 MenuItem::Exit => Some(UiAction::Exit),
                 MenuItem::Reboot => Some(UiAction::Reboot),
             };
@@ -389,6 +407,7 @@ impl App {
                 self.invalidate(Update::Fast);
                 Some(self.set(key, desired))
             }
+            Tap::Setup(b) => self.setup_button(b),
         }
     }
 
@@ -411,10 +430,12 @@ impl App {
                 info!("lost the aircon board");
                 self.screen = Screen::Disconnected { since: clock::now() };
                 self.optimistic.clear();
+                self.setup = None;
                 self.invalidate(Update::Full);
             }
             _ => {}
         }
+        self.setup_tick();
         let before = self.optimistic.len();
         self.optimistic.retain(|_, o| o.since.elapsed() < PENDING_TIMEOUT);
         if self.optimistic.len() != before {
@@ -456,6 +477,9 @@ impl App {
         }
         if let Some((_, t)) = &self.notice {
             secs = secs.min(since(*t, NOTICE_TIMEOUT));
+        }
+        if let Some(d) = self.setup_wait() {
+            secs = secs.min(d.as_secs_f64());
         }
         if let Some(m) = &self.menu {
             secs = secs.min(since(m.opened, MENU_TIMEOUT));
@@ -516,6 +540,7 @@ impl App {
             Screen::Starting { .. } => {
                 self.draw_house_screen(icons::draw_waking_house, "Starting up", "Connecting to the aircon");
             }
+            Screen::Dashboard if self.setup.is_some() => self.render_setup(),
             Screen::Dashboard => self.render_dashboard(),
         }
         if let Some((text, _)) = &self.notice {

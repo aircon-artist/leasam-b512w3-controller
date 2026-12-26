@@ -9,6 +9,7 @@ pub mod fb;
 pub mod font;
 pub mod ghost;
 pub mod icons;
+pub mod qr;
 pub mod refresh;
 pub mod rotation;
 

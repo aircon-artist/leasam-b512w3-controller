@@ -12,16 +12,23 @@
 //! else from a channel of `Event`s.
 
 mod ha_rest;
+#[cfg(feature = "hotspot_test")]
+mod hotspot_test;
 mod hw;
 mod link;
 mod ota;
+#[cfg(feature = "run_once")]
+mod run_once;
+#[cfg(feature = "settings_test")]
+mod settings_test;
+mod setup;
 mod store;
 
 mod secrets {
     include!(concat!(env!("OUT_DIR"), "/secrets.rs"));
 }
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::c_void;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
@@ -29,26 +36,41 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
 use aircon_control::discovery::{self, Device};
-use aircon_control::ha::{WEATHER_INTERVAL_MS, WEATHER_RETRY_MS};
+use aircon_control::ha::{self, WEATHER_INTERVAL_MS, WEATHER_RETRY_MS, WEATHER_STALE_MS, WeatherData};
+use aircon_control::net::{self, Failure, NetSettings, Source, Step, Trial};
+use aircon_control::setup::{self as rules, Session};
 use aircon_control::tablet::LinkWatchdog;
 use aircon_control::unit::HISTORY_KEEP_MS;
+use aircon_control::web::View;
 use aircon_control::{Applied, Controller};
 use aircon_link::{self as proto, Control, TabletStatus, ToEsp, ToKindle, on_off, parse_on_off};
 use anyhow::Result;
 use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::hal::peripherals::Peripherals;
-use esp_idf_svc::mqtt::client::{EspMqttClient, EventPayload, LwtConfiguration, MqttClientConfiguration, QoS};
+use esp_idf_svc::mqtt::client::{Details, EspMqttClient, EventPayload, LwtConfiguration, MqttClientConfiguration, QoS};
+use esp_idf_svc::ipv4;
+use esp_idf_svc::netif::{EspNetif, NetifConfiguration, NetifStack};
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use esp_idf_svc::sntp::EspSntp;
 use esp_idf_svc::sys;
-use esp_idf_svc::wifi::{ClientConfiguration, Configuration, EspWifi};
+use esp_idf_svc::wifi::{AuthMethod, ClientConfiguration, Configuration, EspWifi, WifiDriver};
 use log::{info, warn};
 
-use crate::ha_rest::{Request, WeatherData};
+use crate::ha_rest::Request;
 use crate::hw::Shared;
+use crate::setup::{Hotspot, SetupEvent};
 use crate::store::Store;
 
+#[cfg(not(feature = "run_once"))]
 const VERSION: &str = env!("CARGO_PKG_VERSION");
+#[cfg(all(feature = "run_once", not(any(feature = "hotspot_test", feature = "settings_test", feature = "setup_test"))))]
+const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-run-once");
+#[cfg(all(feature = "hotspot_test", not(feature = "settings_test")))]
+const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-hotspot-test");
+#[cfg(all(feature = "setup_test", not(any(feature = "hotspot_test", feature = "settings_test"))))]
+const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-setup-test");
+#[cfg(feature = "settings_test")]
+const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-settings-test");
 const MODEL: &str = "Leasam B512W3 replacement v2";
 
 /// Wait for the reservoir to charge before Wi-Fi's current bursts...
@@ -56,6 +78,11 @@ const WIFI_START_MIN_V: f32 = 13.0;
 /// ...but no longer than this.
 const WIFI_START_TIMEOUT_MS: u64 = 20_000;
 const WIFI_RETRY_MS: u64 = 10_000;
+const NOT_SAVED: &str = "The aircon couldn't save the settings";
+/// How long to keep trying to tell the Kindle how setup ended.
+const SETUP_TELL_MS: u64 = 10_000;
+const COULDNT_OPEN: &str = "The aircon couldn't start its hotspot";
+const MQTT_RETRY_MS: u64 = 5_000;
 /// Wi-Fi down this long: restart the radio...
 const WIFI_RADIO_RESTART_MS: u64 = 60_000;
 /// ...and this long: reboot, but only while the aircon is off (a reboot turns it off and
@@ -98,10 +125,23 @@ fn unix_now() -> Option<i64> {
     (t > 1_700_000_000).then_some(t)
 }
 
+pub enum MqttEvent {
+    Connected,
+    Disconnected,
+    /// The broker refused the login.
+    Refused,
+    Message { topic: String, payload: String },
+}
+
 pub enum Event {
-    MqttConnected,
-    MqttDisconnected,
-    MqttMessage { topic: String, payload: String },
+    /// With the number of the connection it came from.
+    Mqtt(u32, MqttEvent),
+    /// The old connection has gone.
+    MqttClosed,
+    /// With the number of the setup it came from.
+    Setup(u32, SetupEvent),
+    /// What `setup::find_broker` found, with the number it was given.
+    Broker(u32, Option<(String, u16)>),
     /// The AUX mean over the last second.
     AuxSecond(f32),
     LinkUp,
@@ -111,6 +151,9 @@ pub enum Event {
     WeatherFailed,
     /// sensor → (Unix seconds, °C), oldest first.
     History(Vec<(String, Vec<(i64, f32)>)>),
+    /// A line for MQTT.
+    #[cfg(feature = "hotspot_test")]
+    HotspotTest(String),
 }
 
 // ---------- survives a software reboot ----------
@@ -176,18 +219,53 @@ fn disconnect_reason(r: u8) -> String {
 
 // ---------- the app ----------
 
+/// Wi-Fi being set up from a phone.
+struct Setup {
+    session: Session,
+    /// Until it's off.
+    hotspot: Option<Hotspot>,
+    /// What the Kindle was last told.
+    sent: Option<proto::Setup>,
+    /// The Kindle wants to start again, once this one is over.
+    again: bool,
+    over_since: Option<u64>,
+}
+
 struct App {
     ctl: Controller,
     store: Store,
     hw: Arc<Shared>,
     wifi: EspWifi<'static>,
-    mqtt: EspMqttClient<'static>,
+    /// None without settings.
+    mqtt: Option<EspMqttClient<'static>>,
+    /// Counts connections, to ignore events from earlier ones.
+    mqtt_conn: u32,
+    mqtt_closing: bool,
+    last_mqtt_try: u64,
+    /// Whether the radio has the Wi-Fi settings in `net`.
+    wifi_applied: bool,
+    /// Whether the radio has been told to leave the previous network.
+    wifi_left: bool,
+    login_refused: bool,
+    events: Sender<Event>,
+    net: NetSettings,
+    net_source: Source,
+    trial: Option<Trial>,
+    /// Counts searches for the broker. The current one's result is awaited if `finding`.
+    find_id: u32,
+    finding: bool,
+    setup: Option<Setup>,
+    setup_id: u32,
+    #[cfg(feature = "settings_test")]
+    test_report: Option<String>,
     ha: Sender<Request>,
     node_id: String,
 
     // MQTT
     mqtt_up: bool,
     marked_good: bool,
+    #[cfg(feature = "run_once")]
+    run_once: run_once::RunOnce,
     /// Last value published on each topic, so only changes are sent.
     published: HashMap<String, String>,
 
@@ -211,8 +289,13 @@ struct App {
     rooms_sent_at: u64,
 
     // Home Assistant REST
-    weather: Option<(WeatherData, u64)>,
+    weather: Option<WeatherData>,
+    /// Messages about the weather and rooms' history, until there's time to read them: they
+    /// have times in them, so the clock has to be set first.
+    weather_msg: Option<String>,
+    history_msgs: BTreeMap<String, String>,
     weather_due: u64,
+    weather_by_mqtt: bool,
     history_due: bool,
 
     // reporting
@@ -233,7 +316,8 @@ impl App {
     // ---------- MQTT ----------
 
     fn publish_raw(&mut self, topic: &str, payload: &str, retain: bool) {
-        if let Err(e) = self.mqtt.enqueue(topic, QoS::AtMostOnce, retain, payload.as_bytes()) {
+        let Some(mqtt) = &mut self.mqtt else { return };
+        if let Err(e) = mqtt.enqueue(topic, QoS::AtMostOnce, retain, payload.as_bytes()) {
             warn!("publish {topic} failed: {e}");
         }
     }
@@ -292,6 +376,7 @@ impl App {
     fn on_mqtt_connected(&mut self) {
         info!("MQTT connected");
         self.mqtt_up = true;
+        self.login_refused = false;
         self.published.clear();
         self.publish_discovery();
         self.publish_states(true);
@@ -299,21 +384,38 @@ impl App {
         self.publish("vres_at_boot", format!("{:.2}", self.vres_at_boot), true);
         self.publish("boot_wifi_wait", self.boot_wifi_wait.to_string(), true);
         self.publish("version", VERSION.into(), true);
+        #[cfg(feature = "run_once")]
+        self.publish_raw(&discovery::topic(&self.node_id, "run_once"), &self.run_once.report(), false);
         self.publish("uptime", (now_ms() / 1000).to_string(), true);
         let mut topics: Vec<String> = discovery::command_topics().iter().map(|t| discovery::topic(&self.node_id, t)).collect();
         topics.push("homeassistant/status".into());
+        #[cfg(feature = "settings_test")]
+        topics.push(discovery::topic(&self.node_id, "settings_test/set"));
+        #[cfg(feature = "hotspot_test")]
+        topics.push(discovery::topic(&self.node_id, "hotspot_test/set"));
         for t in topics {
-            if let Err(e) = self.mqtt.subscribe(&t, QoS::AtMostOnce) {
+            let Some(mqtt) = &mut self.mqtt else { return };
+            if let Err(e) = mqtt.subscribe(&t, QoS::AtMostOnce) {
                 warn!("subscribe {t} failed: {e}");
             }
         }
         // Last, so HA only marks entities available once fresh state is in.
         let status = discovery::topic(&self.node_id, "status");
         self.publish_raw(&status, "online", true);
-        if !self.marked_good {
-            // This image can reach MQTT: keep it.
-            ota::mark_good();
-            self.marked_good = true;
+        if self.net_source == Source::BuiltIn && self.trial.is_none() {
+            // They work, so save them: a later firmware needn't have them built in.
+            if let Err(e) = self.net.check() {
+                warn!("not saving the built-in network settings: {e}");
+            } else if self.store.save_net(&self.net) {
+                info!("network settings saved");
+                self.net_source = Source::Saved;
+                self.send_wifi();
+            }
+        }
+        #[cfg(feature = "settings_test")]
+        self.publish_test_report();
+        if self.trial.is_none() {
+            self.keep_firmware();
         }
     }
 
@@ -332,7 +434,15 @@ impl App {
             return;
         }
         let Some(rel) = topic.strip_prefix(&self.node_id).and_then(|t| t.strip_prefix('/')) else { return };
+        if rel == "weather" {
+            self.weather_msg = Some(payload.to_string());
+            return;
+        }
         if let Some(rest) = rel.strip_prefix("room/") {
+            if rest.ends_with("/history") {
+                self.history_msgs.insert(rest.to_string(), payload.to_string());
+                return;
+            }
             self.ctl.on_room_message(rest, payload, now);
             if rest.ends_with("/temperature") {
                 self.rooms_dirty = true;
@@ -349,6 +459,13 @@ impl App {
                 }
                 None => warn!("bad tablet/set {payload:?}"),
             },
+            // An update would overwrite the firmware that the next restart goes back to.
+            #[cfg(feature = "run_once")]
+            "ota" if self.run_once.armed() => warn!("run once: ignoring an update"),
+            #[cfg(feature = "hotspot_test")]
+            "hotspot_test" => self.hotspot_test(payload),
+            #[cfg(feature = "settings_test")]
+            "settings_test" => self.settings_test(payload),
             "ota" => ota::start(payload.trim().to_string()),
             _ => match Control::parse(name) {
                 Some(c) => match self.ctl.apply(c, payload, now) {
@@ -364,12 +481,27 @@ impl App {
         }
     }
 
+    #[cfg(feature = "hotspot_test")]
+    fn hotspot_test(&mut self, payload: &str) {
+        hotspot_test::AIRCON_ON.store(self.ctl.power, Ordering::Relaxed);
+        let running = hotspot_test::RUNNING.load(Ordering::SeqCst);
+        let left = run_once::RunOnce::left_ms(now_ms());
+        let r = aircon_control::hotspot_test::check(payload, self.run_once.armed(), running, self.ctl.power, self.hw.vres(), left)
+            .map_err(String::from)
+            .and_then(|ms| hotspot_test::start(ms, self.hw.clone(), self.events.clone()).map_err(|e| e.to_string()));
+        if let Err(e) = r {
+            self.publish_raw(&discovery::topic(&self.node_id, "hotspot_test"), &format!("refused: {e}"), false);
+        }
+    }
+
     /// After a control changed, from HA or the Kindle: save, publish, tell the Kindle.
     fn after_change(&mut self, a: Applied) {
         if self.ctl.take_settings_dirty() {
             self.store.save(&self.ctl.settings);
         }
         hw::FRAME_BITS.store(self.ctl.frame_bits(), Ordering::Relaxed);
+        #[cfg(feature = "hotspot_test")]
+        hotspot_test::AIRCON_ON.store(self.ctl.power, Ordering::Relaxed);
         if a == Applied::Unchanged {
             return;
         }
@@ -414,12 +546,12 @@ impl App {
     }
 
     fn send_weather(&mut self) {
-        let Some((w, at)) = &self.weather else { return };
+        let (Some(w), Some(now)) = (&self.weather, unix_now()) else { return };
         let msg = ToKindle::Weather(proto::Weather {
             condition: w.condition.clone(),
             temperature: w.temperature,
             forecast: w.forecast.clone(),
-            age: ((now_ms() - at) / 1000) as u32,
+            age: now.saturating_sub(w.at).clamp(0, u32::MAX.into()) as u32,
         });
         self.send(&msg);
     }
@@ -431,10 +563,23 @@ impl App {
             return;
         }
         self.send(&ToKindle::Tablet(self.ctl.settings.tablet));
+        self.send_wifi();
+        if let Some(s) = &mut self.setup {
+            s.sent = None;
+        }
+        self.setup_tick();
         self.sent_state = None;
         self.send_state(true);
         self.send_rooms();
         self.send_weather();
+    }
+
+    /// The Kindle uses the same network, once it's known to work.
+    fn send_wifi(&mut self) {
+        if self.net_source == Source::Saved && self.trial.is_none() {
+            let w = proto::WifiNetwork { ssid: self.net.wifi_ssid.clone(), password: self.net.wifi_password.clone() };
+            self.send(&ToKindle::Wifi(w));
+        }
     }
 
     fn on_link_msg(&mut self, msg: ToEsp) {
@@ -459,6 +604,14 @@ impl App {
                 self.publish_all(discovery::tablet_states(&s), false);
                 self.tablet = Some(s);
             }
+            ToEsp::Setup { on: true } => self.setup_start(),
+            ToEsp::Setup { on: false } => {
+                if let Some(s) = &mut self.setup {
+                    s.session.close(rules::CANCELLED);
+                    s.again = false;
+                }
+                self.setup_tick();
+            }
             ToEsp::Ping | ToEsp::Unknown => {}
         }
     }
@@ -481,11 +634,43 @@ impl App {
     // ---------- Wi-Fi ----------
 
     fn wifi_up(&self) -> bool {
-        self.wifi.is_up().unwrap_or(false)
+        // Only the station: a hotspot doesn't count. Nor does any network but the wanted one.
+        self.wifi_applied && station_ssid().is_some_and(|s| s == self.net.wifi_ssid.as_bytes()) && self.wifi.sta_netif().is_up().unwrap_or(false)
     }
 
     fn wifi_watchdog(&mut self) {
         let now = now_ms();
+        // An update that can't reach MQTT, for whatever reason: back to the old firmware.
+        let busy = self.trial.is_some() || self.setup.is_some();
+        if !self.marked_good && !self.mqtt_up && !busy && now >= WIFI_REBOOT_MS && !self.ctl.power && ota::on_trial() {
+            warn!("this update hasn't reached MQTT: rebooting into the old firmware");
+            unsafe { sys::esp_restart() };
+        }
+        if self.net.wifi_ssid.is_empty() {
+            return;
+        }
+        if self.mqtt.is_none() && !self.mqtt_closing && now.saturating_sub(self.last_mqtt_try) >= MQTT_RETRY_MS {
+            self.open_mqtt(); // it couldn't start
+        }
+        if !self.wifi_applied {
+            self.apply_wifi();
+        }
+        #[cfg(feature = "hotspot_test")]
+        let hotspot = hotspot_test::RUNNING.load(Ordering::SeqCst);
+        #[cfg(not(feature = "hotspot_test"))]
+        let hotspot = false;
+        if hotspot || self.trial.is_some() || self.setup.is_some() {
+            // Only reconnect the station. Restarting the radio would end the hotspot, and a
+            // trial ends by itself.
+            self.wifi_down_since = None;
+            // Looking for a network that isn't there would keep cutting a phone off.
+            let idle_setup = self.setup.is_some() && self.trial.is_none();
+            if !idle_setup && self.wifi_applied && !station_up() && now.saturating_sub(self.last_wifi_try) >= WIFI_RETRY_MS {
+                self.last_wifi_try = now;
+                let _ = self.wifi.connect();
+            }
+            return;
+        }
         if self.wifi_up() {
             if self.wifi_down_since.is_some() && self.wifi_ever_up {
                 self.wifi_reconnects += 1;
@@ -512,22 +697,336 @@ impl App {
             unsafe { sys::esp_wifi_set_max_tx_power(WIFI_TX_POWER) };
             self.last_wifi_try = 0;
         }
-        if self.last_wifi_try == 0 || now - self.last_wifi_try >= WIFI_RETRY_MS {
+        if self.last_wifi_try == 0 || now.saturating_sub(self.last_wifi_try) >= WIFI_RETRY_MS {
             self.last_wifi_try = now;
-            if !self.wifi.is_connected().unwrap_or(false) {
+            if self.wifi_applied && !self.wifi.is_connected().unwrap_or(false) {
                 let _ = self.wifi.connect();
+            }
+        }
+    }
+
+    // ---------- network settings ----------
+
+    /// Once it has reached MQTT.
+    fn keep_firmware(&mut self) {
+        // A run-once image is never kept, even if arming failed: then a bootloader with
+        // rollback still rejects it.
+        if !self.marked_good && cfg!(not(feature = "run_once")) {
+            // This image can reach MQTT: keep it.
+            ota::mark_good();
+            self.marked_good = true;
+        }
+    }
+
+    /// (Re)connects to the broker in `net`. Closing a connection can take several seconds, so
+    /// that happens on another thread, and `MqttClosed` then opens the new one. (Not both at
+    /// once: they'd share a client id.)
+    fn connect_mqtt(&mut self) {
+        let was_up = std::mem::take(&mut self.mqtt_up);
+        self.login_refused = false;
+        self.mqtt_conn += 1; // ignores the old one's events from now on
+        if let Some(mut old) = self.mqtt.take() {
+            let (tx, status) = (self.events.clone(), discovery::topic(&self.node_id, "status"));
+            let r = std::thread::Builder::new().name("mqtt_close".into()).stack_size(6144).spawn(move || {
+                if was_up {
+                    // Leaving on purpose doesn't trigger the last will.
+                    let _ = old.publish(&status, QoS::AtMostOnce, true, b"offline");
+                }
+                drop(old);
+                let _ = tx.send(Event::MqttClosed);
+            });
+            // If the thread couldn't start, the old one has been dropped here.
+            if let Err(e) = &r {
+                warn!("mqtt_close thread: {e}");
+            }
+            self.mqtt_closing = r.is_ok();
+        }
+        if !self.mqtt_closing {
+            self.open_mqtt();
+        }
+    }
+
+    fn open_mqtt(&mut self) {
+        self.last_mqtt_try = now_ms();
+        // Until the Wi-Fi has changed too, it would connect through the old one.
+        if !self.net.configured() || !self.wifi_applied {
+            return;
+        }
+        match new_mqtt(&self.net, &self.node_id, self.mqtt_conn, self.events.clone()) {
+            Ok(c) => self.mqtt = Some(c),
+            Err(e) => warn!("MQTT: {e:#}"),
+        }
+    }
+
+    /// Moves to other settings. Doesn't save them.
+    fn use_net(&mut self, new: NetSettings) {
+        let same_wifi = (&self.net.wifi_ssid, &self.net.wifi_password) == (&new.wifi_ssid, &new.wifi_password);
+        self.net = new;
+        if !same_wifi {
+            self.wifi_applied = false;
+            self.wifi_left = false;
+        }
+        self.wifi_down_since = None;
+        if self.net.wifi_ssid.is_empty() {
+            let _ = self.wifi.disconnect();
+        }
+        self.connect_mqtt();
+    }
+
+    /// Hands the radio new Wi-Fi settings, once it has left the old network. Until that has
+    /// worked, `wifi_up` says no: otherwise settings that were never used could look good.
+    fn apply_wifi(&mut self) {
+        if self.mqtt_closing {
+            return; // it's saying goodbye
+        }
+        // Always once, even if it isn't connected: it may be about to be.
+        if !std::mem::replace(&mut self.wifi_left, true) || station_up() {
+            let _ = self.wifi.disconnect();
+            return; // again in a second
+        }
+        match start_wifi(&mut self.wifi, &self.net) {
+            Ok(()) => {
+                self.wifi_applied = true;
+                self.last_wifi_try = now_ms();
+                self.open_mqtt();
+            }
+            Err(e) => {
+                warn!("Wi-Fi: {e:#}");
+                let _ = self.wifi.disconnect(); // it refuses new settings while connecting
+            }
+        }
+    }
+
+    /// Tries new settings. They're only saved if the board reaches the broker with them;
+    /// otherwise it goes back to the present ones. Without an MQTT address, it looks for one.
+    fn try_net(&mut self, new: NetSettings) -> Result<(), &'static str> {
+        new.check_form()?;
+        if self.trial.is_some() {
+            return Err("Already trying other settings");
+        }
+        info!("trying new network settings: {new:?}");
+        self.finding = false;
+        self.trial = Some(Trial::new(self.net.clone(), new.clone(), now_ms()));
+        self.use_net(new);
+        Ok(())
+    }
+
+    fn trial_tick(&mut self) {
+        let (wifi_up, mqtt_up, refused) = (self.wifi_up() && !self.mqtt_closing, self.mqtt_up, self.login_refused);
+        let Some(t) = &mut self.trial else { return };
+        let failure = match t.step(now_ms(), wifi_up, mqtt_up, refused) {
+            Step::Wait => {
+                if wifi_up && self.net.mqtt_host.is_empty() && !self.finding {
+                    let present = (!t.old.mqtt_host.is_empty()).then(|| t.old.mqtt_host.clone());
+                    let Ok(ip) = self.wifi.sta_netif().get_ip_info() else { return };
+                    if ip.ip.is_unspecified() {
+                        return; // just lost it
+                    }
+                    self.find_id += 1;
+                    self.finding = true;
+                    if let Err(e) = setup::find_broker(self.find_id, ip.ip, present, self.net.mqtt_port, self.events.clone()) {
+                        warn!("{e:#}");
+                        self.finding = false; // again in a second
+                    }
+                }
+                return;
+            }
+            Step::Keep if self.store.save_net(&t.new) => None,
+            Step::Keep => Some(NOT_SAVED),
+            Step::GoBack(f) => Some(f.text()),
+        };
+        self.trial_over(failure);
+    }
+
+    fn on_broker(&mut self, found: Option<(String, u16)>) {
+        let Some(t) = &mut self.trial else { return };
+        match found {
+            Some((host, port)) => {
+                (t.new.mqtt_host, t.new.mqtt_port) = (host, port);
+                self.net = t.new.clone();
+                self.open_mqtt();
+            }
+            None => self.trial_over(Some(Failure::NotFound.text())),
+        }
+    }
+
+    fn trial_over(&mut self, failure: Option<&'static str>) {
+        let Some(Trial { old, new, .. }) = self.trial.take() else { return };
+        self.finding = false;
+        match failure {
+            None => {
+                info!("the new network settings work: saved");
+                self.net_source = Source::Saved;
+                self.keep_firmware();
+                self.send_wifi();
+            }
+            Some(why) => {
+                warn!("going back to the old network settings: {why}");
+                if why == NOT_SAVED && old.check().is_ok() {
+                    self.store.save_net(&old); // in case the new ones were
+                }
+                self.use_net(old);
+            }
+        }
+        if let Some(s) = &mut self.setup {
+            s.session.tried(now_ms(), failure.map_or(Ok(()), |f| Err(f.into())));
+            if let Some(h) = &s.hotspot {
+                h.show(match failure {
+                    None => View::Done(new.wifi_ssid),
+                    Some(f) => View::Form(Some(f.into())),
+                });
+            }
+            self.setup_tick();
+        }
+        #[cfg(feature = "settings_test")]
+        self.set_test_report(failure);
+    }
+
+    // ---------- setup from a phone ----------
+
+    fn setup_start(&mut self) {
+        if let Some(s) = &mut self.setup {
+            s.sent = None; // the Kindle has missed something
+            if !s.session.hotspot() || s.session.stage == proto::SetupStage::Done {
+                s.session.close(rules::CANCELLED);
+                s.again = true;
+            }
+            return self.setup_tick();
+        }
+        self.setup_id += 1;
+        let mut session = Session::new(now_ms());
+        let mut hotspot = None;
+        let ok = if self.trial.is_some() { Err("Busy. Try again in a minute") } else { rules::check(self.ctl.power, self.hw.vres()) };
+        match ok {
+            Err(why) => session.close(why),
+            Ok(()) => match self.hotspot() {
+                Ok(h) => hotspot = Some(h),
+                Err(e) => {
+                    warn!("setup: {e:#}");
+                    session.close(COULDNT_OPEN);
+                }
+            },
+        }
+        self.setup = Some(Setup { session, hotspot, sent: None, again: false, over_since: None });
+        self.setup_tick();
+    }
+
+    fn hotspot(&self) -> Result<Hotspot> {
+        let address = self.wifi.ap_netif().get_ip_info()?.ip;
+        Hotspot::start(self.setup_id, address, self.net.clone(), self.hw.clone(), self.events.clone())
+    }
+
+    fn on_setup(&mut self, e: SetupEvent) {
+        let Some(s) = &mut self.setup else { return };
+        match e {
+            SetupEvent::Open => s.session.opened(),
+            SetupEvent::CouldntOpen => s.session.close(COULDNT_OPEN),
+            SetupEvent::SupplyLow => s.session.close(rules::SUPPLY_LOW),
+            SetupEvent::Off => s.hotspot = None,
+            SetupEvent::Try(new) if s.session.hotspot() => {
+                s.session.trying(&new.wifi_ssid);
+                if let Err(e) = self.try_net(new)
+                    && let Some(s) = &mut self.setup
+                {
+                    s.session.tried(now_ms(), Err(e.into()));
+                    if let Some(h) = &s.hotspot {
+                        h.show(View::Form(Some(e.into())));
+                    }
+                }
+            }
+            SetupEvent::Try(_) => {} // just too late
+        }
+        self.setup_tick();
+    }
+
+    /// Moves setup along, and tells the Kindle what changed.
+    fn setup_tick(&mut self) {
+        let Some(s) = &mut self.setup else { return };
+        let phones = if s.hotspot.is_some() { setup::phones() } else { 0 };
+        s.session.step(now_ms(), phones, self.ctl.power);
+        if !s.session.hotspot()
+            && let Some(h) = &s.hotspot
+        {
+            h.stop();
+        }
+        let mut msg = proto::Setup {
+            stage: s.session.stage,
+            ssid: String::new(),
+            password: String::new(),
+            url: String::new(),
+            network: s.session.network.clone(),
+            message: s.session.message.clone(),
+        };
+        if let Some(h) = s.hotspot.as_ref().filter(|_| s.session.hotspot()) {
+            (msg.ssid, msg.password, msg.url) = (rules::SSID.into(), h.password.clone(), h.url.clone());
+        }
+        if s.again {
+            msg.stage = proto::SetupStage::Starting;
+            msg.message = None;
+        }
+        let over = s.session.over() && s.hotspot.is_none();
+        if s.sent.as_ref() != Some(&msg) {
+            s.sent = (self.usb_up && link::send(&ToKindle::Setup(msg.clone()))).then_some(msg);
+        }
+        if over {
+            // The Kindle has to hear how it ended, but not at any price.
+            let since = *s.over_since.get_or_insert(now_ms());
+            let (told, again) = (s.sent.is_some(), s.again);
+            if told || again || !self.usb_up || now_ms() - since >= SETUP_TELL_MS {
+                self.setup = None;
+                if again {
+                    self.setup_start();
+                }
             }
         }
     }
 
     // ---------- Home Assistant REST ----------
 
+    /// Reads what the blueprint has sent, once the clock is set.
+    fn ha_messages(&mut self) {
+        if unix_now().is_none() {
+            return;
+        }
+        if let Some(m) = self.weather_msg.take()
+            && !m.is_empty()
+        {
+            match ha::parse_weather_message(&m) {
+                // An old retained one doesn't replace newer weather from the REST API.
+                Some(w) if self.weather.as_ref().is_none_or(|o| w.at >= o.at) => {
+                    self.weather = Some(w);
+                    self.weather_by_mqtt = true;
+                    self.send_weather();
+                }
+                Some(_) => {}
+                None => warn!("bad weather message"),
+            }
+        }
+        let history: Vec<_> = std::mem::take(&mut self.history_msgs)
+            .into_iter()
+            .filter(|(_, m)| !m.is_empty())
+            .filter_map(|(topic, m)| {
+                let h = ha::parse_history_message(&m);
+                if h.is_none() {
+                    warn!("bad room/{topic} message");
+                }
+                h
+            })
+            .collect();
+        if !history.is_empty() {
+            self.on_history(history);
+        }
+    }
+
     fn ha_rest(&mut self) {
         if !ha_rest::configured() || !self.wifi_up() || unix_now().is_none() {
             return;
         }
         let now = now_ms();
-        if ha_rest::weather_configured() && now >= self.weather_due {
+        let fresh = |w: &WeatherData| unix_now().is_some_and(|t| t.saturating_sub(w.at) < (WEATHER_STALE_MS / 1000) as i64);
+        if self.weather_by_mqtt && self.weather.as_ref().is_some_and(fresh) {
+            self.weather_due = now;
+        } else if ha_rest::weather_configured() && now >= self.weather_due {
             self.weather_due = now + WEATHER_INTERVAL_MS; // pushed back on failure
             let _ = self.ha.send(Request::Weather);
         }
@@ -547,7 +1046,7 @@ impl App {
             let points: Vec<(u64, f32)> = points
                 .into_iter()
                 .filter_map(|(t, v)| {
-                    let ago_ms = (unix - t).checked_mul(1000)?;
+                    let ago_ms = unix.checked_sub(t)?.checked_mul(1000)?;
                     (ago_ms >= 0).then(|| (now.saturating_sub(ago_ms as u64), v))
                 })
                 .collect();
@@ -560,14 +1059,33 @@ impl App {
 
     fn handle(&mut self, ev: Event) {
         match ev {
-            Event::MqttConnected => self.on_mqtt_connected(),
-            Event::MqttDisconnected => {
+            Event::Mqtt(conn, _) if conn != self.mqtt_conn => {} // left over from an earlier connection
+            Event::MqttClosed => {
+                self.mqtt_closing = false;
+                self.open_mqtt();
+            }
+            Event::Setup(id, e) => {
+                if id == self.setup_id {
+                    self.on_setup(e);
+                }
+            }
+            Event::Broker(id, found) => {
+                if id == self.find_id && std::mem::take(&mut self.finding) {
+                    self.on_broker(found);
+                }
+            }
+            Event::Mqtt(_, MqttEvent::Connected) => self.on_mqtt_connected(),
+            Event::Mqtt(_, MqttEvent::Refused) => {
+                warn!("MQTT login refused");
+                self.login_refused = true;
+            }
+            Event::Mqtt(_, MqttEvent::Disconnected) => {
                 if self.mqtt_up {
                     info!("MQTT disconnected");
                 }
                 self.mqtt_up = false;
             }
-            Event::MqttMessage { topic, payload } => self.on_mqtt_message(&topic, &payload),
+            Event::Mqtt(_, MqttEvent::Message { topic, payload }) => self.on_mqtt_message(&topic, &payload),
             Event::AuxSecond(aux) => {
                 if self.ctl.on_aux_second(aux, clock()) {
                     self.after_change(Applied::Unit);
@@ -586,11 +1104,14 @@ impl App {
             }
             Event::LinkMsg(m) => self.on_link_msg(m),
             Event::Weather(w) => {
-                self.weather = Some((w, now_ms()));
+                self.weather = Some(w);
+                self.weather_by_mqtt = false;
                 self.send_weather();
             }
             Event::WeatherFailed => self.weather_due = now_ms() + WEATHER_RETRY_MS,
             Event::History(h) => self.on_history(h),
+            #[cfg(feature = "hotspot_test")]
+            Event::HotspotTest(s) => self.publish_raw(&discovery::topic(&self.node_id, "hotspot_test"), &s, false),
         }
         self.update_link_alive();
     }
@@ -630,7 +1151,10 @@ impl App {
             self.hw.tablet.lock().unwrap().power_cycle(now);
         }
 
+        self.trial_tick();
+        self.setup_tick();
         self.wifi_watchdog();
+        self.ha_messages();
         self.ha_rest();
         self.publish_states(false);
 
@@ -686,10 +1210,116 @@ fn node_id() -> String {
     format!("aircon_{}", mac.iter().map(|b| format!("{b:02x}")).collect::<String>())
 }
 
+/// The hotspot's network. Phones ask the board for names, so any page leads to the setup page.
+fn hotspot_netif() -> NetifConfiguration {
+    let router = ipv4::RouterConfiguration::default();
+    let dns = Some(router.subnet.gateway);
+    NetifConfiguration {
+        ip_configuration: Some(ipv4::Configuration::Router(ipv4::RouterConfiguration { dns, secondary_dns: None, ..router })),
+        ..NetifConfiguration::wifi_default_router()
+    }
+}
+
+/// Whether the station has joined a network. Unlike `is_up`, a hotspot doesn't count.
+fn station_up() -> bool {
+    station_ssid().is_some()
+}
+
+/// The network the station has joined.
+fn station_ssid() -> Option<Vec<u8>> {
+    let mut ap = sys::wifi_ap_record_t::default();
+    let joined = unsafe { sys::esp_wifi_sta_get_ap_info(&mut ap) } == sys::ESP_OK;
+    joined.then(|| ap.ssid.iter().copied().take_while(|b| *b != 0).collect())
+}
+
+/// Sets the station up and starts connecting. Also for changing networks.
+fn start_wifi(wifi: &mut EspWifi<'static>, net: &NetSettings) -> Result<()> {
+    // Setup's hotspot stays as it is.
+    let on = setup::ON.lock().unwrap();
+    let hotspot = match wifi.get_configuration()? {
+        Configuration::Mixed(_, ap) if *on => Some(ap),
+        _ => None,
+    };
+    let client = ClientConfiguration {
+        ssid: net.wifi_ssid.as_str().try_into().map_err(|_| anyhow::anyhow!("SSID too long"))?,
+        password: net.wifi_password.as_str().try_into().map_err(|_| anyhow::anyhow!("Wi-Fi password too long"))?,
+        auth_method: if net.wifi_password.is_empty() { AuthMethod::None } else { AuthMethod::WPA2Personal },
+        ..Default::default()
+    };
+    wifi.set_configuration(&match hotspot {
+        Some(ap) => Configuration::Mixed(client, ap),
+        None => Configuration::Client(client),
+    })?;
+    if !wifi.is_started()? {
+        wifi.start()?;
+    }
+    unsafe { sys::esp_wifi_set_max_tx_power(WIFI_TX_POWER) };
+    wifi.connect()?;
+    Ok(())
+}
+
+/// `conn` goes with every event, so late ones from an earlier connection can be told apart.
+fn new_mqtt(net: &NetSettings, node_id: &str, conn: u32, tx: Sender<Event>) -> Result<EspMqttClient<'static>> {
+    let status_topic = discovery::topic(node_id, "status");
+    let prefix = format!("{node_id}/");
+    Ok(EspMqttClient::new_cb(
+        &format!("mqtt://{}:{}", net.mqtt_host, net.mqtt_port),
+        &MqttClientConfiguration {
+            client_id: Some(node_id),
+            username: (!net.mqtt_user.is_empty()).then_some(&net.mqtt_user),
+            password: (!net.mqtt_password.is_empty()).then_some(&net.mqtt_password),
+            lwt: Some(LwtConfiguration { topic: &status_topic, payload: b"offline", qos: QoS::AtMostOnce, retain: true }),
+            // Tolerate brief Wi-Fi hiccups without LWT flaps.
+            keep_alive_interval: Some(Duration::from_secs(60)),
+            reconnect_timeout: Some(Duration::from_secs(5)),
+            network_timeout: Duration::from_secs(5),
+            // The forecast and room history need the most: up to ~2.5 KB.
+            buffer_size: 4096,
+            out_buffer_size: 2048,
+            ..Default::default()
+        },
+        move |ev| {
+            let e = match ev.payload() {
+                EventPayload::Connected(_) => MqttEvent::Connected,
+                EventPayload::Disconnected => MqttEvent::Disconnected,
+                EventPayload::Error(e)
+                    if e.error_type() == sys::esp_mqtt_error_type_t_MQTT_ERROR_TYPE_CONNECTION_REFUSED
+                        && [
+                            sys::esp_mqtt_connect_return_code_t_MQTT_CONNECTION_REFUSE_BAD_USERNAME,
+                            sys::esp_mqtt_connect_return_code_t_MQTT_CONNECTION_REFUSE_NOT_AUTHORIZED,
+                        ]
+                        .contains(&e.connect_return_code()) =>
+                {
+                    MqttEvent::Refused
+                }
+                // Longer than the buffer: it would come in pieces.
+                EventPayload::Received { details, topic, .. } if details != Details::Complete => {
+                    if let Some(t) = topic {
+                        warn!("ignoring a message on {t}: too long");
+                    }
+                    return;
+                }
+                EventPayload::Received { topic: Some(topic), data, .. } => {
+                    if !topic.starts_with(&prefix) && topic != "homeassistant/status" {
+                        return;
+                    }
+                    MqttEvent::Message { topic: topic.to_string(), payload: String::from_utf8_lossy(data).into_owned() }
+                }
+                _ => return,
+            };
+            let _ = tx.send(Event::Mqtt(conn, e));
+        },
+    )?)
+}
+
 fn main() -> Result<()> {
+    #[cfg(feature = "run_once")]
+    let run_once = run_once::RunOnce::arm();
     sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
     info!("aircon firmware {VERSION}");
+    #[cfg(feature = "run_once")]
+    run_once.start();
 
     // Carried over a software reboot.
     if RTC_MAGIC.load(Ordering::Relaxed) != RTC_MAGIC_VALUE {
@@ -733,15 +1363,27 @@ fn main() -> Result<()> {
     let node_id = node_id();
     info!("node id {node_id}");
 
+    let built_in = NetSettings {
+        wifi_ssid: secrets::WIFI_SSID.into(),
+        wifi_password: secrets::WIFI_PASSWORD.into(),
+        mqtt_host: secrets::MQTT_HOST.into(),
+        mqtt_port: secrets::MQTT_PORT,
+        mqtt_user: secrets::MQTT_USER.into(),
+        mqtt_password: secrets::MQTT_PASSWORD.into(),
+    };
+    let (net, net_source) = net::at_boot(store.load_net(), built_in);
+    info!("network settings: {net_source:?}, {net:?}");
+
     let peripherals = Peripherals::take()?;
     let sysloop = EspSystemEventLoop::take()?;
-    let mut wifi = EspWifi::new(peripherals.modem, sysloop.clone(), Some(nvs))?;
-    wifi.set_configuration(&Configuration::Client(ClientConfiguration {
-        ssid: secrets::WIFI_SSID.try_into().map_err(|_| anyhow::anyhow!("SSID too long"))?,
-        password: secrets::WIFI_PASSWORD.try_into().map_err(|_| anyhow::anyhow!("Wi-Fi password too long"))?,
-        ..Default::default()
-    }))?;
+    let mut wifi = EspWifi::wrap_all(
+        WifiDriver::new(peripherals.modem, sysloop.clone(), Some(nvs))?,
+        EspNetif::new(NetifStack::Sta)?,
+        EspNetif::new_with_conf(&hotspot_netif())?,
+    )?;
     unsafe {
+        // The driver mustn't save settings of its own: `store` does, once they've worked.
+        sys::esp!(sys::esp_wifi_set_storage(sys::wifi_storage_t_WIFI_STORAGE_RAM))?;
         sys::esp!(sys::esp_event_handler_register(
             sys::WIFI_EVENT,
             sys::wifi_event_t_WIFI_EVENT_STA_DISCONNECTED as i32,
@@ -749,61 +1391,49 @@ fn main() -> Result<()> {
             std::ptr::null_mut(),
         ))?;
     }
-    wifi.start()?;
-    unsafe { sys::esp_wifi_set_max_tx_power(WIFI_TX_POWER) };
-    if let Err(e) = wifi.connect() {
-        warn!("Wi-Fi connect: {e}");
+    // Settings that don't work mustn't end the program: the Kindle still controls the aircon.
+    let mut wifi_applied = false;
+    if net.configured() {
+        match start_wifi(&mut wifi, &net) {
+            Ok(()) => wifi_applied = true,
+            Err(e) => warn!("Wi-Fi: {e:#}"), // `apply_wifi` tries again
+        }
+    } else {
+        warn!("no network settings: Wi-Fi stays off");
     }
     let sntp = EspSntp::new_default()?;
     std::mem::forget(sntp); // runs for good
 
-    let status_topic = discovery::topic(&node_id, "status");
-    let mqtt_tx = tx.clone();
-    let prefix = format!("{node_id}/");
-    let mqtt = EspMqttClient::new_cb(
-        &format!("mqtt://{}:{}", secrets::MQTT_HOST, secrets::MQTT_PORT),
-        &MqttClientConfiguration {
-            client_id: Some(&node_id),
-            username: (!secrets::MQTT_USER.is_empty()).then_some(secrets::MQTT_USER),
-            password: (!secrets::MQTT_PASSWORD.is_empty()).then_some(secrets::MQTT_PASSWORD),
-            lwt: Some(LwtConfiguration { topic: &status_topic, payload: b"offline", qos: QoS::AtMostOnce, retain: true }),
-            // Tolerate brief Wi-Fi hiccups without LWT flaps.
-            keep_alive_interval: Some(Duration::from_secs(60)),
-            reconnect_timeout: Some(Duration::from_secs(5)),
-            network_timeout: Duration::from_secs(5),
-            buffer_size: 2048,
-            out_buffer_size: 2048,
-            ..Default::default()
-        },
-        move |ev| {
-            let e = match ev.payload() {
-                EventPayload::Connected(_) => Event::MqttConnected,
-                EventPayload::Disconnected => Event::MqttDisconnected,
-                EventPayload::Received { topic: Some(topic), data, .. } => {
-                    if !topic.starts_with(&prefix) && topic != "homeassistant/status" {
-                        return;
-                    }
-                    Event::MqttMessage { topic: topic.to_string(), payload: String::from_utf8_lossy(data).into_owned() }
-                }
-                _ => return,
-            };
-            let _ = mqtt_tx.send(e);
-        },
-    )?;
-
     let ha = ha_rest::start(tx.clone())?;
-    drop(tx);
 
-    let app = App {
+    let mut app = App {
         ctl,
         store,
         hw: shared,
         wifi,
-        mqtt,
+        mqtt: None,
+        mqtt_conn: 0,
+        mqtt_closing: false,
+        last_mqtt_try: 0,
+        wifi_applied,
+        wifi_left: true,
+        login_refused: false,
+        events: tx.clone(),
+        net,
+        net_source,
+        trial: None,
+        find_id: 0,
+        finding: false,
+        setup: None,
+        setup_id: 0,
+        #[cfg(feature = "settings_test")]
+        test_report: None,
         ha,
         node_id,
         mqtt_up: false,
         marked_good: false,
+        #[cfg(feature = "run_once")]
+        run_once,
         published: HashMap::new(),
         wifi_down_since: None,
         wifi_ever_up: false,
@@ -821,7 +1451,10 @@ fn main() -> Result<()> {
         rooms_dirty: true,
         rooms_sent_at: 0,
         weather: None,
+        weather_msg: None,
+        history_msgs: BTreeMap::new(),
         weather_due: 0,
+        weather_by_mqtt: false,
         history_due: true,
         restart_reason,
         vres_at_boot,
@@ -831,6 +1464,6 @@ fn main() -> Result<()> {
         last_rssi: 0,
         last_uptime: now_ms(),
     };
-    // The channel's other senders live in threads and callbacks that run for good.
+    app.connect_mqtt();
     app.run(rx)
 }

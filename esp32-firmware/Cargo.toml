@@ -1,6 +1,6 @@
 [package]
 name = "aircon-firmware"
-version = "2.0.1"
+version = "2.1.0"
 edition = "2024"
 description = "ESP32-S3 firmware for the v2 aircon + Kindle wall controller board"
 publish = false
@@ -8,6 +8,16 @@ publish = false
 [[bin]]
 name = "aircon-firmware"
 harness = false # no test harness on the device: the logic is tested in aircon-control
+
+[features]
+# For over-the-air test builds: any restart goes back to the firmware that installed it.
+run_once = []
+# Measures what a Wi-Fi hotspot does to the supply (see src/hotspot_test.rs).
+hotspot_test = ["run_once"]
+# Tries bad network settings on request, to see the good ones come back (see src/settings_test.rs).
+settings_test = ["run_once"]
+# Nothing extra, only longer: for trying setup from a phone.
+setup_test = ["run_once"]
 
 [dependencies]
 aircon-control = { path = "../aircon-control" }
@@ -34,3 +44,9 @@ opt-level = "z"
 component_dirs = ["components/usb_link"]
 bindings_header = "components/usb_link/usb_link.h"
 bindings_module = "usb_link"
+
+# The run_once feature's C side, in esp_idf_svc::sys::run_once.
+[[package.metadata.esp-idf-sys.extra_components]]
+component_dirs = ["components/run_once"]
+bindings_header = "components/run_once/run_once.h"
+bindings_module = "run_once"

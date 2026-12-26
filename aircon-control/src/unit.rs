@@ -82,6 +82,32 @@ pub struct Settings {
     pub tablet: TabletSettings,
 }
 
+impl Settings {
+    /// For flash: `n` counts saves. It's one more field, so firmware from before there were
+    /// two copies can read it too.
+    pub fn to_saved(&self, n: u32) -> String {
+        let json = serde_json::to_string(self).expect("settings serialize");
+        format!("{{\"n\":{n},{}", &json[1..])
+    }
+
+    /// The settings and their count: 0 if they're from before there were two copies.
+    pub fn from_saved(json: &[u8]) -> Result<(u32, Self), serde_json::Error> {
+        #[derive(Deserialize)]
+        struct Count {
+            #[serde(default)]
+            n: u32,
+        }
+        Ok((serde_json::from_slice::<Count>(json)?.n, serde_json::from_slice(json)?))
+    }
+
+    /// The current copy, and which one it is.
+    pub fn newest(copies: [Option<(u32, Self)>; 2]) -> Option<(usize, u32, Self)> {
+        let all = copies.into_iter().enumerate().filter_map(|(i, c)| c.map(|(n, s)| (i, n, s)));
+        // Of equal ones, the first: that's where they were kept before.
+        all.rev().max_by_key(|c| c.1)
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -609,6 +635,24 @@ fn round1(v: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_settings_have_a_count_that_old_firmware_ignores() {
+        let s = Settings { setpoint: 23.5, selected_room: "Study".into(), ..Default::default() };
+        let json = s.to_saved(7);
+        assert_eq!(Settings::from_saved(json.as_bytes()).unwrap(), (7, s.clone()));
+        assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), s, "old firmware");
+        let old = serde_json::to_vec(&s).unwrap();
+        assert_eq!(Settings::from_saved(&old).unwrap(), (0, s.clone()), "written by old firmware");
+        assert!(Settings::from_saved(&json.as_bytes()[..40]).is_err());
+
+        let d = Settings::default();
+        assert_eq!(Settings::newest([None, None]), None);
+        assert_eq!(Settings::newest([Some((0, s.clone())), None]), Some((0, 0, s.clone())));
+        assert_eq!(Settings::newest([Some((3, d.clone())), Some((4, s.clone()))]), Some((1, 4, s.clone())));
+        assert_eq!(Settings::newest([Some((5, s.clone())), Some((4, d.clone()))]), Some((0, 5, s.clone())));
+        assert_eq!(Settings::newest([Some((0, s.clone())), Some((0, d))]), Some((0, 0, s)));
+    }
 
     const MIN: u64 = 60_000;
 

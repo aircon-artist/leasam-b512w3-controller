@@ -22,7 +22,7 @@ dependencies = [
 
 [[package]]
 name = "aircon-firmware"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "aircon-control",
  "aircon-link",

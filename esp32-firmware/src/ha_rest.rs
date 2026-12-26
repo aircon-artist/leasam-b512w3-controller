@@ -1,11 +1,10 @@
-//! Fetches the Kindle's weather and the rooms' recent history from Home Assistant's REST
-//! API, on a thread of its own so a slow HA never holds up control.
+//! For setups where the Aircon rooms blueprint doesn't send them over MQTT yet: fetches the
+//! Kindle's weather and the rooms' recent history from Home Assistant's REST API, on a thread of its own so a slow HA never holds up control.
 
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
-use aircon_control::ha;
-use aircon_link::ForecastHour;
+use aircon_control::ha::{self, WeatherData};
 use anyhow::{Result, bail};
 use esp_idf_svc::http::Method;
 use esp_idf_svc::http::client::{Configuration, EspHttpConnection};
@@ -23,12 +22,6 @@ pub enum Request {
     Weather,
     /// The sensors' history since this Unix time.
     History { sensors: Vec<String>, since: i64 },
-}
-
-pub struct WeatherData {
-    pub condition: String,
-    pub temperature: Option<f32>,
-    pub forecast: Vec<ForecastHour>,
 }
 
 /// Whether HA is configured at all.
@@ -83,7 +76,7 @@ fn fetch_weather() -> Result<WeatherData> {
     let body = request(Method::Post, &path, Some(&req))?;
     let Some(forecast) = ha::parse_forecast(&body, WEATHER_ENTITY, unix_now()) else { bail!("unexpected forecast answer") };
     info!("weather: {condition}, {} forecast hours", forecast.len());
-    Ok(WeatherData { condition, temperature, forecast })
+    Ok(WeatherData { at: unix_now(), condition, temperature, forecast })
 }
 
 /// sensor → (Unix seconds, °C), oldest first.

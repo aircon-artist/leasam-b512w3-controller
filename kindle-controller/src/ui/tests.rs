@@ -451,7 +451,119 @@ fn menu_still_exits() {
     let mut app = app();
     tap(&mut app, centre(MENU_BUTTON));
     assert!(app.menu.is_some());
-    assert_eq!(tap(&mut app, centre(App::menu_item_rect(2))), Some(UiAction::Exit));
+    assert_eq!(tap(&mut app, centre(App::menu_item_rect(3))), Some(UiAction::Exit));
+}
+
+fn setup_msg(stage: aircon_link::SetupStage) -> aircon_link::Setup {
+    aircon_link::Setup {
+        stage,
+        ssid: "Aircon setup".into(),
+        password: "abcdefgh2345".into(),
+        url: "http://192.168.71.1".into(),
+        network: "Home".into(),
+        message: None,
+    }
+}
+
+/// Opens the menu, starts setup, and draws it.
+fn app_in_setup() -> App {
+    let mut app = app();
+    tap(&mut app, centre(MENU_BUTTON));
+    assert_eq!(app.menu_label(MenuItem::Setup), "Set up Wi-Fi");
+    assert_eq!(tap(&mut app, centre(App::menu_item_rect(2))), Some(UiAction::Setup(true)));
+    app.render();
+    app
+}
+
+fn setup_stage(app: &App) -> Option<aircon_link::SetupStage> {
+    app.setup.as_ref()?.state.as_ref().map(|s| s.stage)
+}
+
+fn press(app: &mut App, b: setup::Button) -> Option<UiAction> {
+    let r = app.hits.iter().find(|h| matches!(&h.tap, Tap::Setup(x) if *x == b)).unwrap_or_else(|| panic!("no {b:?} button")).rect;
+    tap(app, centre(r))
+}
+
+fn setup_waited(app: &mut App, d: Duration) {
+    app.setup.as_mut().unwrap().since = Instant::now() - d;
+    app.tick();
+    app.render();
+}
+
+#[test]
+fn setup_follows_the_board() {
+    use aircon_link::SetupStage as Stage;
+    let mut app = app_in_setup();
+    assert!(no_hits_for(&app, Control::Power), "instead of the dashboard");
+    let mut last = app.canvas.clone();
+    for stage in [Stage::Starting, Stage::Join, Stage::Page, Stage::Trying, Stage::Done] {
+        app.pending_update = None;
+        app.on_link_message(ToKindle::Setup(setup_msg(stage)));
+        assert_eq!(app.pending_update, Some(Update::Full), "{stage:?}");
+        app.render();
+        assert!(stage == Stage::Starting || last.diff_bounds(&app.canvas).is_some(), "{stage:?}");
+        last = app.canvas.clone();
+        // The board's usual messages don't end it.
+        send_state(&mut app, |_| {});
+        assert_eq!(setup_stage(&app), Some(stage));
+    }
+    app.render();
+    assert_eq!(press(&mut app, setup::Button::Close), None);
+    assert!(app.setup.is_none());
+    app.render();
+    assert!(!no_hits_for(&app, Control::Power), "back to the dashboard");
+}
+
+#[test]
+fn cancelling_setup_tells_the_board_and_stays_cancelled() {
+    use aircon_link::SetupStage as Stage;
+    let mut app = app_in_setup();
+    app.on_link_message(ToKindle::Setup(setup_msg(Stage::Join)));
+    app.render();
+    assert_eq!(press(&mut app, setup::Button::Cancel), Some(UiAction::Setup(false)));
+    // One already on its way, then the board's goodbye.
+    for stage in [Stage::Join, Stage::Closed] {
+        app.on_link_message(ToKindle::Setup(setup_msg(stage)));
+        assert!(app.setup.is_none(), "{stage:?}");
+    }
+    // Much later, the board says it's still on: show it.
+    app.setup_left = Some(Instant::now() - Duration::from_secs(60));
+    app.on_link_message(ToKindle::Setup(setup_msg(Stage::Closed)));
+    assert!(app.setup.is_none());
+    app.on_link_message(ToKindle::Setup(setup_msg(Stage::Join)));
+    assert_eq!(setup_stage(&app), Some(Stage::Join));
+}
+
+#[test]
+fn setup_never_waits_for_ever() {
+    use aircon_link::SetupStage as Stage;
+    // Old firmware says nothing.
+    let mut app = app_in_setup();
+    assert!(app.next_wakeup() < Duration::from_secs(16));
+    setup_waited(&mut app, Duration::from_secs(15));
+    assert_eq!(setup_stage(&app), Some(Stage::Closed));
+    assert_eq!(press(&mut app, setup::Button::Again), Some(UiAction::Setup(true)));
+    // The board restarts.
+    app.on_link_message(ToKindle::Setup(setup_msg(Stage::Page)));
+    app.on_link_message(ToKindle::Hello { proto: aircon_link::PROTOCOL_VERSION, fw: "2.1.0".into() });
+    assert_eq!(setup_stage(&app), Some(Stage::Closed));
+    // Its last word got lost.
+    for (stage, secs) in [(Stage::Starting, 120), (Stage::Join, 660), (Stage::Page, 660), (Stage::Trying, 180)] {
+        app.on_link_message(ToKindle::Setup(setup_msg(stage)));
+        setup_waited(&mut app, Duration::from_secs(secs - 5));
+        assert_eq!(setup_stage(&app), Some(stage));
+        setup_waited(&mut app, Duration::from_secs(secs));
+        assert_eq!(setup_stage(&app), Some(Stage::Closed), "{stage:?}");
+    }
+    // Results go away.
+    setup_waited(&mut app, Duration::from_secs(120));
+    assert!(app.setup.is_none());
+    // Losing the link ends it.
+    let mut app = app_in_setup();
+    last_heard(&mut app, aircon_link::LINK_TIMEOUT);
+    app.tick();
+    assert!(app.setup.is_none() && matches!(app.screen, Screen::Disconnected { .. }));
+    assert_eq!(app.menu_label(MenuItem::Setup), "Set up Wi-Fi (no aircon link)");
 }
 
 #[test]
@@ -555,6 +667,34 @@ fn preview() {
         app.render();
         std::fs::write(Path::new(&dir).join(format!("{name}.raw")), app.canvas.raw()).unwrap();
     };
+    let setup = |name: &str, s: Option<aircon_link::Setup>| {
+        let mut app = App::new(fonts(), (W, H));
+        app.set_battery(Some(45), true);
+        app.on_link_message(ToKindle::State(state()));
+        app.start_setup();
+        if let Some(s) = s {
+            app.on_link_message(ToKindle::Setup(s));
+        }
+        if name == "setup_menu" {
+            app.setup = None;
+            app.render();
+            app.on_touch(TouchEvent::Down { x: centre(MENU_BUTTON).0, y: centre(MENU_BUTTON).1 });
+        }
+        app.render();
+        std::fs::write(Path::new(&dir).join(format!("{name}.raw")), app.canvas.raw()).unwrap();
+    };
+    {
+        use aircon_link::SetupStage as Stage;
+        let failed = |stage, why: &str| Some(aircon_link::Setup { message: Some(why.into()), ..setup_msg(stage) });
+        setup("setup_menu", None);
+        setup("setup_starting", None);
+        setup("setup_join", Some(setup_msg(Stage::Join)));
+        setup("setup_page", Some(setup_msg(Stage::Page)));
+        setup("setup_failed", failed(Stage::Page, "Joined the Wi-Fi, but couldn't find Home Assistant. Enter the MQTT address."));
+        setup("setup_trying", Some(setup_msg(Stage::Trying)));
+        setup("setup_done", Some(setup_msg(Stage::Done)));
+        setup("setup_closed", failed(Stage::Closed, "Turn the aircon off first"));
+    }
     shot("dashboard", &|_| {}, true);
     shot("continuous", &|s| {
         s.thermostat = false;

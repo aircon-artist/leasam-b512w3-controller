@@ -9,9 +9,14 @@ blueprint:
     Pick a temperature sensor for each room you want; leave the rest empty. A room's name
     defaults to its sensor's area. Temperatures are sent whenever a sensor changes and every
     minute; the controller stops using a reading that's 5 minutes old.
+
+
+    It also sends the wall panel its weather forecast (every 30 minutes) and the last
+    hour of the rooms' temperatures (every 5 minutes), for its graphs.
   domain: automation
   homeassistant:
-    min_version: 2024.10.0
+    # For recorder.get_history.
+    min_version: 2026.12.0
   input:
     aircon:
       name: Aircon
@@ -25,6 +30,14 @@ blueprint:
               model: Leasam B512W3 replacement (breadboard)
             - integration: mqtt
               model: Leasam B512W3 replacement v2
+    weather:
+      name: Weather
+      description: Shown on the wall panel. It needs an hourly forecast. Leave empty for none.
+      default: []
+      selector:
+        entity:
+          filter:
+            domain: weather
     room_1:
       name: Room 1
       input:
@@ -112,11 +125,18 @@ triggers:
   # controller that was offline when it changed.
   - trigger: time_pattern
     minutes: /1
+    id: minute
   - trigger: homeassistant
     event: start
+    id: refresh
+  - trigger: event
+    event_type: automation_reloaded
+    id: refresh
 
 variables:
   aircon: !input aircon
+  weather_input: !input weather
+  weather: "{{ weather_input if weather_input is string else '' }}"
   inputs:
     - [!input room_1_name, !input room_1_sensor]
     - [!input room_2_name, !input room_2_sensor]
@@ -178,3 +198,106 @@ actions:
                   {%- else -%}
                     {{- v -}}
                   {%- endif -%}
+
+  # Weather, retained like the names. If this fails, the panel keeps what it has.
+  - if: "{{ trigger.id == 'refresh' or (trigger.id == 'minute' and now().minute % 30 == 0) }}"
+    then:
+      - if: "{{ weather == '' }}"
+        then:
+          - action: mqtt.publish
+            data:
+              topic: "{{ node }}/weather"
+              payload: ""
+              retain: true
+        else:
+          - action: weather.get_forecasts
+            target:
+              entity_id: "{{ weather }}"
+            data:
+              type: hourly
+            response_variable: forecasts
+            continue_on_error: true
+          - if: "{{ forecasts is defined and has_value(weather) }}"
+            then:
+              - action: mqtt.publish
+                data:
+                  topic: "{{ node }}/weather"
+                  retain: true
+                  # The panel works in °C and mm.
+                  payload: >-
+                    {%- set f = state_attr(weather, 'temperature_unit') == '°F' -%}
+                    {%- set inches = state_attr(weather, 'precipitation_unit') == 'in' -%}
+                    {%- set ns = namespace(hours=[]) -%}
+                    {%- for h in forecasts[weather].forecast -%}
+                      {%- set at = as_timestamp(h.datetime) | int -%}
+                      {%- if at >= as_timestamp(now()) - 3600 and ns.hours | count < 30 -%}
+                        {%- set t = h.temperature | default(none) -%}
+                        {%- set t = ((t - 32) * 5 / 9) if f and t is number else t -%}
+                        {%- set p = h.precipitation | default(none) -%}
+                        {%- set p = p * 25.4 if inches and p is number else p -%}
+                        {%- set ns.hours = ns.hours + [[
+                              at,
+                              t | round(1) if t is number else none,
+                              p | round(2) if p is number else none,
+                              h.condition | default('')
+                            ]] -%}
+                      {%- endif -%}
+                    {%- endfor -%}
+                    {%- set t = state_attr(weather, 'temperature') -%}
+                    {%- set t = ((t - 32) * 5 / 9) if f and t is number else t -%}
+                    {{- {
+                          'at': as_timestamp(now()) | int,
+                          'condition': states(weather),
+                          'temperature': t | round(1) if t is number else none,
+                          'forecast': ns.hours
+                        } | to_json -}}
+
+  # The rooms' last 75 minutes, retained, so the panel's graphs survive the controller
+  # restarting.
+  - if: "{{ trigger.id == 'refresh' or (trigger.id == 'minute' and now().minute % 5 == 0) }}"
+    then:
+      - repeat:
+          for_each: "{{ range(rooms | count) | list }}"
+          sequence:
+            - variables:
+                room: "{{ rooms[repeat.item] }}"
+                topic: "{{ node }}/room/{{ repeat.item + 1 }}/history"
+            - if: "{{ room.sensor == '' }}"
+              then:
+                - action: mqtt.publish
+                  data:
+                    topic: "{{ topic }}"
+                    payload: ""
+                    retain: true
+              else:
+                - action: recorder.get_history
+                  data:
+                    entity_id: "{{ [room.sensor] }}"
+                    start_time: "{{ (now() - timedelta(minutes=75)).isoformat() }}"
+                    allow_truncation: true
+                  response_variable: recorded
+                  continue_on_error: true
+                - if: "{{ recorded is defined and room.sensor in recorded.history }}"
+                  then:
+                    - action: mqtt.publish
+                      data:
+                        topic: "{{ topic }}"
+                        retain: true
+                        # At most 60 points, evenly picked.
+                        payload: >-
+                          {%- set f = state_attr(room.sensor, 'unit_of_measurement') == '°F' -%}
+                          {%- set ns = namespace(all=[], points=[]) -%}
+                          {%- for s in recorded.history[room.sensor] -%}
+                            {%- if is_number(s.state) -%}
+                              {%- set v = s.state | float -%}
+                              {%- set v = ((v - 32) * 5 / 9) if f else v -%}
+                              {%- set ns.all = ns.all + [[as_timestamp(s.start) | int, v | round(2)]] -%}
+                            {%- endif -%}
+                          {%- endfor -%}
+                          {%- set step = (ns.all | count + 59) // 60 -%}
+                          {%- for p in ns.all -%}
+                            {%- if loop.index0 % step == 0 -%}
+                              {%- set ns.points = ns.points + [p] -%}
+                            {%- endif -%}
+                          {%- endfor -%}
+                          {{- {'sensor': room.sensor, 'points': ns.points} | to_json -}}

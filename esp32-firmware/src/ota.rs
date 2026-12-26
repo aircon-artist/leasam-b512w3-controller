@@ -89,3 +89,11 @@ fn update(url: &str) -> Result<()> {
     upd.complete()?;
     Ok(())
 }
+
+/// Whether this image is an update that hasn't been kept yet: a restart would undo it.
+pub fn on_trial() -> bool {
+    let mut state = 0;
+    // SAFETY: the running partition's pointer is always valid.
+    let r = unsafe { sys::esp_ota_get_state_partition(sys::esp_ota_get_running_partition(), &mut state) };
+    r == sys::ESP_OK && state == sys::esp_ota_img_states_t_ESP_OTA_IMG_PENDING_VERIFY
+}

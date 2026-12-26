@@ -34,3 +34,9 @@ pause_processes = ["awesome", "cvm", "blanket", "Xorg", "kindle_browser"]
 # Ignore the power button while the controller runs, so the Kindle never goes to sleep
 # (sleep turns the touchscreen off).
 block_power_button = true
+
+[wifi]
+# Join the Wi-Fi network the aircon board uses, rather than the one in the Kindle's own
+# settings. Amazon's connection manager is stopped meanwhile, and gets Wi-Fi back if this
+# doesn't work or the controller exits.
+from_board = false

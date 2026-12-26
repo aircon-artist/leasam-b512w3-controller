@@ -187,7 +187,7 @@ fn merge(into: &mut Value, extra: Value) {
 /// Every command topic (relative to the base) to subscribe to.
 pub fn command_topics() -> Vec<String> {
     let mut t: Vec<String> = Control::ALL.iter().map(|c| format!("{}/set", c.name())).collect();
-    t.extend(["tablet/set", "ota/set", "room/+/name", "room/+/sensor", "room/+/temperature"].map(String::from));
+    t.extend(["tablet/set", "ota/set", "room/+/name", "room/+/sensor", "room/+/temperature", "room/+/history", "weather"].map(String::from));
     t
 }
 

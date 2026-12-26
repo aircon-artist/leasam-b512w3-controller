@@ -27,7 +27,7 @@ The compiled binary lands at `../target/armv7-unknown-linux-musleabihf/release/a
 ### 3. Stage files
 
 1. Copy the compiled binary into `kual/aircon-controller/bin/`.
-2. *(Optional)* Copy `config.example.toml` to `kual/aircon-controller/config.toml` to change display, touch, framework or Wi-Fi settings. Nothing in it is required: Home Assistant, the weather entity and the rooms are all set up on the aircon board ([`esp32-firmware/`](../esp32-firmware/)).
+2. *(Optional)* Copy `config.example.toml` to `kual/aircon-controller/config.toml` to change display, touch or framework settings. Nothing in it is required: Home Assistant, the weather entity and the rooms are all set up on the aircon board ([`esp32-firmware/`](../esp32-firmware/)).
 
 ### 4. Install and run on the Kindle
 
@@ -42,7 +42,7 @@ The compiled binary lands at `../target/armv7-unknown-linux-musleabihf/release/a
 
    Use the **⋮** menu in the top-right corner of the controller at any time to toggle the backlight or Wi-Fi, set up the aircon board's Wi-Fi from a phone, exit back to the Kindle UI, or reboot.
 
-The controller turns the Kindle's USB port into a serial link (`bin/usb-gadget.sh`) while it runs, and gives it back to USB drive mode when stopped. Wi-Fi follows the **Tablet Wi-Fi** switch on the Aircon device, and comes on by itself if the link to the board is down for a minute, so you can always reach the Kindle over SSH to update it.
+The controller turns the Kindle's USB port into a serial link (`bin/usb-gadget.sh`) while it runs, and gives it back to USB drive mode when stopped. Wi-Fi follows the **Tablet Wi-Fi** switch on the Aircon device, and comes on by itself if the link to the board is down for a minute, so you can always reach the Kindle over SSH to update it. The Kindle joins the network the board uses, once that's set up, rather than the one in its own settings.
 
 ### 5. Mount it on the wall
 

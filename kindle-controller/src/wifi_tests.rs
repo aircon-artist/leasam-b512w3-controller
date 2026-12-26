@@ -291,6 +291,19 @@ fn follows_the_board_and_remembers_what_worked() {
 }
 
 #[test]
+fn a_board_without_a_network_leaves_amazons_alone() {
+    let r = Rig::new("unset");
+    let mut b = BoardWifi::spawn(r.takeover()).unwrap();
+    b.set_on(true);
+    r.until("on", |w| w.enabled);
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(r.w().manager && r.w().log.is_empty() && !r.setup.marker.exists());
+    // It's set up later.
+    b.set_network(net("Home", "secret-one"));
+    r.until("on Home", |w| w.joined.as_deref() == Some("Home") && w.dhcp);
+}
+
+#[test]
 fn exiting_doesnt_wait_for_a_slow_network() {
     for slow_dhcp in [true, false] {
         let mut r = Rig::new(if slow_dhcp { "exit1" } else { "exit2" });

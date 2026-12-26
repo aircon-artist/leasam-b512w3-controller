@@ -1,5 +1,5 @@
 //! Puts the Kindle on the Wi-Fi network the aircon board uses, instead of the one in
-//! Amazon's settings. Off unless `[wifi] from_board` is set in the config.
+//! Amazon's settings. Until the board has one, Amazon's is left alone.
 //!
 //! Amazon's manager (the `wifid` job) is stopped meanwhile, and `wpa_supplicant` (the `wifis`
 //! job, which keeps running) is told over its control socket which network to join, so no
@@ -448,7 +448,7 @@ fn work<S: System>(t: &Takeover<S>, rx: &mpsc::Receiver<Want>) {
     t.hand_back();
 }
 
-/// After a crash, or when the controller isn't to do this any more.
+/// After a crash.
 pub fn recover() {
     let t = Takeover::new(Kindle, Setup::default());
     t.hand_back();

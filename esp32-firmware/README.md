@@ -73,7 +73,7 @@ On the Kindle, **⋮ → Set up Wi-Fi** changes them without a computer:
 
 The hotspot goes off after setup, on **Cancel**, or after 10 minutes. It only starts with the aircon off, and goes off if the aircon turns on or the supply drops: its power use has only been measured with the aircon off. The page is plain HTTP, but only on the hotspot, which is encrypted (WPA2).
 
-The board also tells the Kindle its Wi-Fi network once the settings are saved. The Kindle ignores that unless `[wifi] from_board` is set in its config.
+The board also tells the Kindle its Wi-Fi network once the settings are saved, and the Kindle joins it.
 
 ### Weather and history
 

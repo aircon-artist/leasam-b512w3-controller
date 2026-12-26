@@ -16,10 +16,8 @@ pub struct Config {
     pub touch: TouchConfig,
     #[serde(default)]
     pub framework: FrameworkConfig,
-    #[serde(default)]
-    pub wifi: WifiConfig,
-    /// Sections from before the USB link, when the controller talked to Home Assistant
-    /// itself. Accepted so older config files still load; their contents are ignored.
+    /// Sections no longer used: most are from before the USB link, when the controller talked
+    /// to Home Assistant itself. Accepted so older config files still load; their contents are ignored.
     #[serde(rename = "home_assistant")]
     old_home_assistant: Option<toml::Value>,
     #[serde(rename = "device")]
@@ -28,6 +26,8 @@ pub struct Config {
     old_dashboard: Option<toml::Value>,
     #[serde(rename = "aircon")]
     old_aircon: Option<toml::Value>,
+    #[serde(rename = "wifi")]
+    old_wifi: Option<toml::Value>,
 }
 
 impl Config {
@@ -48,6 +48,7 @@ impl Config {
             ("device", &self.old_device),
             ("dashboard", &self.old_dashboard),
             ("aircon", &self.old_aircon),
+            ("wifi", &self.old_wifi),
         ]
         .into_iter()
         .filter(|(_, v)| v.is_some())
@@ -149,13 +150,6 @@ impl Default for FrameworkConfig {
     }
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct WifiConfig {
-    /// Join the aircon board's Wi-Fi network rather than the one in the Kindle's settings.
-    pub from_board: bool,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -165,7 +159,6 @@ mod tests {
         let c = Config::parse("").unwrap();
         assert_eq!(c.framework.mode, FrameworkMode::Stop);
         assert_eq!(c.display.rotation, 90);
-        assert!(!c.wifi.from_board);
         assert_eq!(c.link.device, PathBuf::from("/dev/ttyGS0"));
         assert!(c.old_sections().is_empty());
     }
@@ -178,7 +171,7 @@ mod tests {
     }
 
     #[test]
-    fn old_home_assistant_configs_still_load() {
+    fn old_configs_still_load() {
         let c = Config::parse(
             r#"
             [home_assistant]
@@ -195,13 +188,15 @@ mod tests {
             power = "switch.aircon_power"
             [aircon.mode_options]
             heat = "Heat"
+            [wifi]
+            from_board = true
             [display]
             rotation = 270
             "#,
         )
         .unwrap();
         assert_eq!(c.display.rotation, 270);
-        assert_eq!(c.old_sections(), ["home_assistant", "device", "dashboard", "aircon"]);
+        assert_eq!(c.old_sections(), ["home_assistant", "device", "dashboard", "aircon", "wifi"]);
     }
 
     #[test]

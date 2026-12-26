@@ -546,14 +546,6 @@ impl Controller {
         }
     }
 
-    /// The configured rooms' temperature sensors.
-    pub fn room_sensors(&self) -> Vec<String> {
-        let mut s: Vec<String> =
-            self.settings.rooms.iter().filter(|r| r.configured() && !r.sensor.is_empty()).map(|r| r.sensor.clone()).collect();
-        s.dedup();
-        s
-    }
-
     /// The rooms, for the Kindle.
     pub fn rooms(&self, now: u64) -> Vec<Room> {
         (0..MAX_ROOMS)

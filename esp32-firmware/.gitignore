@@ -1,4 +1,5 @@
 /target/
 /.embuild/
 # Wi-Fi, MQTT and Home Assistant credentials.
+# Not used since 2.2.0, but an old one may still have passwords in it.
 /secrets.toml

@@ -106,24 +106,6 @@ pub fn next_copy(copies: [Option<Saved>; 2], net: NetSettings) -> (usize, Saved)
     (newest(copies).map_or(0, |(i, _)| 1 - i), Saved { n, net })
 }
 
-/// Which settings to use after a restart: the saved ones, or else those built into the
-/// firmware. Built-in ones are saved once they've worked, so that a later firmware doesn't
-/// need them.
-pub fn at_boot(saved: Option<NetSettings>, built_in: NetSettings) -> (NetSettings, Source) {
-    match saved {
-        Some(s) if s.check().is_ok() => (s, Source::Saved),
-        _ if built_in.configured() => (built_in, Source::BuiltIn),
-        _ => (NetSettings::default(), Source::None),
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Source {
-    Saved,
-    BuiltIn,
-    None,
-}
-
 /// Long enough for several attempts, since the first often fails.
 pub const WIFI_WAIT_MS: u64 = 45_000;
 /// From when Wi-Fi is up.
@@ -253,17 +235,6 @@ mod tests {
         assert_eq!(serde_json::from_str::<NetSettings>(&serde_json::to_string(&s).unwrap()).unwrap(), s);
         let old: NetSettings = serde_json::from_str(r#"{"wifi_ssid":"Home","mqtt_host":"h","from_later":1}"#).unwrap();
         assert_eq!((old.mqtt_port, old.configured()), (1883, true));
-    }
-
-    #[test]
-    fn saved_settings_win_over_built_in_ones() {
-        let built = NetSettings { wifi_ssid: "Built in".into(), ..good() };
-        assert_eq!(at_boot(Some(good()), built.clone()), (good(), Source::Saved));
-        assert_eq!(at_boot(None, built.clone()), (built.clone(), Source::BuiltIn));
-        for bad in [NetSettings::default(), NetSettings { wifi_password: "short".into(), ..good() }] {
-            assert_eq!(at_boot(Some(bad), built.clone()), (built.clone(), Source::BuiltIn));
-        }
-        assert_eq!(at_boot(None, NetSettings::default()).1, Source::None);
     }
 
     #[test]

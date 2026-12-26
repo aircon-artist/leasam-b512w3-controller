@@ -1,6 +1,6 @@
 [package]
 name = "aircon-firmware"
-version = "2.1.0"
+version = "2.2.0"
 edition = "2024"
 description = "ESP32-S3 firmware for the v2 aircon + Kindle wall controller board"
 publish = false
@@ -29,7 +29,6 @@ esp-idf-svc = { version = "0.54", features = ["critical-section"] }
 
 [build-dependencies]
 embuild = "0.33.7"
-toml = "0.9"
 
 [profile.release]
 opt-level = "s"

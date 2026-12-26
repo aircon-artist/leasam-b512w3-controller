@@ -54,6 +54,6 @@ impl App {
 
     fn saved(&self) -> String {
         let same = self.store.load_net().is_some_and(|s| s == self.net);
-        format!("source={:?} saved_matches_used={same}", self.net_source)
+        format!("saved_matches_used={same}")
     }
 }

@@ -7,7 +7,7 @@ A full-screen touch UI for a jailbroken **Kindle Paperwhite 10th gen (FW 5.16.4)
 ## Behaviour & features
 
 - **Dashboard** (1448×1072 landscape):
-  - **Weather** from the board (which reads the `weather.*` entity in its `secrets.toml`): current conditions, a rain summary and today's high/low.
+  - **Weather** from the board (which gets it from the *Aircon rooms* blueprint): current conditions, a rain summary and today's high/low.
   - **Next 24 hours:** temperature line and rain bars from the board's hourly forecast, refreshed every 30 min.
   - **Rooms:** up to four temperature chips, each with a sparkline of the last hour. The rooms come from the aircon controller's **Rooms** entity, set up in HA with the *Aircon rooms* blueprint ([`home-assistant-blueprints/aircon_rooms.yaml`](../home-assistant-blueprints/aircon_rooms.yaml)), not in `config.toml`. The board sends each room's last hour of readings (backfilled from HA's recorder after a reboot). A room whose reading is over 5 minutes old shows `--.-°`.
     - In Thermostat mode, tapping a room makes the thermostat follow that room (**Thermostat room** select) with a thick black border. Tapping it again returns to the average of all rooms. Rooms can't be picked in Continuous mode. They can while the thermostat has no temperature, since picking a room that has one is a way out.

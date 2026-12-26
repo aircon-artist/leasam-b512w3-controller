@@ -7,11 +7,9 @@
 //! temperatures from Home Assistant.
 //!
 //! Threads: `tx` sends the frame; `sampler` reads AUX, VRES and the tablet output and runs
-//! the tablet's load shedding; the USB host's tasks pass the Kindle's lines on; `ha_rest`
-//! fetches weather and history; this one (main) owns the `Controller` and does everything
-//! else from a channel of `Event`s.
+//! the tablet's load shedding; the USB host's tasks pass the Kindle's lines on; this one
+//! (main) owns the `Controller` and does everything else from a channel of `Event`s.
 
-mod ha_rest;
 #[cfg(feature = "hotspot_test")]
 mod hotspot_test;
 mod hw;
@@ -24,10 +22,6 @@ mod settings_test;
 mod setup;
 mod store;
 
-mod secrets {
-    include!(concat!(env!("OUT_DIR"), "/secrets.rs"));
-}
-
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::c_void;
 use std::sync::Arc;
@@ -36,8 +30,8 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
 use aircon_control::discovery::{self, Device};
-use aircon_control::ha::{self, WEATHER_INTERVAL_MS, WEATHER_RETRY_MS, WEATHER_STALE_MS, WeatherData};
-use aircon_control::net::{self, Failure, NetSettings, Source, Step, Trial};
+use aircon_control::ha::{self, WeatherData};
+use aircon_control::net::{Failure, NetSettings, Step, Trial};
 use aircon_control::setup::{self as rules, Session};
 use aircon_control::tablet::LinkWatchdog;
 use aircon_control::unit::HISTORY_KEEP_MS;
@@ -56,7 +50,6 @@ use esp_idf_svc::sys;
 use esp_idf_svc::wifi::{AuthMethod, ClientConfiguration, Configuration, EspWifi, WifiDriver};
 use log::{info, warn};
 
-use crate::ha_rest::Request;
 use crate::hw::Shared;
 use crate::setup::{Hotspot, SetupEvent};
 use crate::store::Store;
@@ -147,10 +140,6 @@ pub enum Event {
     LinkUp,
     LinkDown,
     LinkMsg(ToEsp),
-    Weather(WeatherData),
-    WeatherFailed,
-    /// sensor → (Unix seconds, °C), oldest first.
-    History(Vec<(String, Vec<(i64, f32)>)>),
     /// A line for MQTT.
     #[cfg(feature = "hotspot_test")]
     HotspotTest(String),
@@ -249,7 +238,6 @@ struct App {
     login_refused: bool,
     events: Sender<Event>,
     net: NetSettings,
-    net_source: Source,
     trial: Option<Trial>,
     /// Counts searches for the broker. The current one's result is awaited if `finding`.
     find_id: u32,
@@ -258,7 +246,6 @@ struct App {
     setup_id: u32,
     #[cfg(feature = "settings_test")]
     test_report: Option<String>,
-    ha: Sender<Request>,
     node_id: String,
 
     // MQTT
@@ -288,15 +275,12 @@ struct App {
     rooms_dirty: bool,
     rooms_sent_at: u64,
 
-    // Home Assistant REST
+    // From Home Assistant
     weather: Option<WeatherData>,
     /// Messages about the weather and rooms' history, until there's time to read them: they
     /// have times in them, so the clock has to be set first.
     weather_msg: Option<String>,
     history_msgs: BTreeMap<String, String>,
-    weather_due: u64,
-    weather_by_mqtt: bool,
-    history_due: bool,
 
     // reporting
     restart_reason: String,
@@ -402,16 +386,6 @@ impl App {
         // Last, so HA only marks entities available once fresh state is in.
         let status = discovery::topic(&self.node_id, "status");
         self.publish_raw(&status, "online", true);
-        if self.net_source == Source::BuiltIn && self.trial.is_none() {
-            // They work, so save them: a later firmware needn't have them built in.
-            if let Err(e) = self.net.check() {
-                warn!("not saving the built-in network settings: {e}");
-            } else if self.store.save_net(&self.net) {
-                info!("network settings saved");
-                self.net_source = Source::Saved;
-                self.send_wifi();
-            }
-        }
         #[cfg(feature = "settings_test")]
         self.publish_test_report();
         if self.trial.is_none() {
@@ -576,7 +550,7 @@ impl App {
 
     /// The Kindle uses the same network, once it's known to work.
     fn send_wifi(&mut self) {
-        if self.net_source == Source::Saved && self.trial.is_none() {
+        if self.net.configured() && self.trial.is_none() {
             let w = proto::WifiNetwork { ssid: self.net.wifi_ssid.clone(), password: self.net.wifi_password.clone() };
             self.send(&ToKindle::Wifi(w));
         }
@@ -856,7 +830,6 @@ impl App {
         match failure {
             None => {
                 info!("the new network settings work: saved");
-                self.net_source = Source::Saved;
                 self.keep_firmware();
                 self.send_wifi();
             }
@@ -981,7 +954,7 @@ impl App {
         }
     }
 
-    // ---------- Home Assistant REST ----------
+    // ---------- weather and history from Home Assistant ----------
 
     /// Reads what the blueprint has sent, once the clock is set.
     fn ha_messages(&mut self) {
@@ -992,10 +965,9 @@ impl App {
             && !m.is_empty()
         {
             match ha::parse_weather_message(&m) {
-                // An old retained one doesn't replace newer weather from the REST API.
+                // An old retained one doesn't replace newer weather.
                 Some(w) if self.weather.as_ref().is_none_or(|o| w.at >= o.at) => {
                     self.weather = Some(w);
-                    self.weather_by_mqtt = true;
                     self.send_weather();
                 }
                 Some(_) => {}
@@ -1015,28 +987,6 @@ impl App {
             .collect();
         if !history.is_empty() {
             self.on_history(history);
-        }
-    }
-
-    fn ha_rest(&mut self) {
-        if !ha_rest::configured() || !self.wifi_up() || unix_now().is_none() {
-            return;
-        }
-        let now = now_ms();
-        let fresh = |w: &WeatherData| unix_now().is_some_and(|t| t.saturating_sub(w.at) < (WEATHER_STALE_MS / 1000) as i64);
-        if self.weather_by_mqtt && self.weather.as_ref().is_some_and(fresh) {
-            self.weather_due = now;
-        } else if ha_rest::weather_configured() && now >= self.weather_due {
-            self.weather_due = now + WEATHER_INTERVAL_MS; // pushed back on failure
-            let _ = self.ha.send(Request::Weather);
-        }
-        if self.history_due {
-            self.history_due = false;
-            let sensors = self.ctl.room_sensors();
-            if !sensors.is_empty() {
-                let since = unix_now().unwrap() - (HISTORY_KEEP_MS / 1000) as i64;
-                let _ = self.ha.send(Request::History { sensors, since });
-            }
         }
     }
 
@@ -1103,13 +1053,6 @@ impl App {
                 self.last_rx = None;
             }
             Event::LinkMsg(m) => self.on_link_msg(m),
-            Event::Weather(w) => {
-                self.weather = Some(w);
-                self.weather_by_mqtt = false;
-                self.send_weather();
-            }
-            Event::WeatherFailed => self.weather_due = now_ms() + WEATHER_RETRY_MS,
-            Event::History(h) => self.on_history(h),
             #[cfg(feature = "hotspot_test")]
             Event::HotspotTest(s) => self.publish_raw(&discovery::topic(&self.node_id, "hotspot_test"), &s, false),
         }
@@ -1119,7 +1062,7 @@ impl App {
     fn tick(&mut self) {
         let now = now_ms();
         if self.ctl.take_rooms_settled(clock()) {
-            // The room list changed: new select options, and history for new sensors.
+            // The room list changed: new select options.
             if self.mqtt_up {
                 let (t, p) = self.device().thermostat_room(&self.ctl.room_options());
                 self.publish_raw(&t, &p, true);
@@ -1127,7 +1070,6 @@ impl App {
             self.publish_all(discovery::rooms_states(&self.ctl), false);
             self.after_change(Applied::Unit);
             self.rooms_dirty = true;
-            self.history_due = true;
         }
         if (self.rooms_dirty && now - self.rooms_sent_at >= ROOMS_MIN_GAP_MS) || now - self.rooms_sent_at >= ROOMS_MAX_GAP_MS {
             self.send_rooms();
@@ -1155,7 +1097,6 @@ impl App {
         self.setup_tick();
         self.wifi_watchdog();
         self.ha_messages();
-        self.ha_rest();
         self.publish_states(false);
 
         if now - self.last_aux >= AUX_PUBLISH_MS {
@@ -1363,16 +1304,9 @@ fn main() -> Result<()> {
     let node_id = node_id();
     info!("node id {node_id}");
 
-    let built_in = NetSettings {
-        wifi_ssid: secrets::WIFI_SSID.into(),
-        wifi_password: secrets::WIFI_PASSWORD.into(),
-        mqtt_host: secrets::MQTT_HOST.into(),
-        mqtt_port: secrets::MQTT_PORT,
-        mqtt_user: secrets::MQTT_USER.into(),
-        mqtt_password: secrets::MQTT_PASSWORD.into(),
-    };
-    let (net, net_source) = net::at_boot(store.load_net(), built_in);
-    info!("network settings: {net_source:?}, {net:?}");
+    // None until it's set up from the Kindle.
+    let net = store.load_net().unwrap_or_default();
+    info!("network settings: {net:?}");
 
     let peripherals = Peripherals::take()?;
     let sysloop = EspSystemEventLoop::take()?;
@@ -1404,8 +1338,6 @@ fn main() -> Result<()> {
     let sntp = EspSntp::new_default()?;
     std::mem::forget(sntp); // runs for good
 
-    let ha = ha_rest::start(tx.clone())?;
-
     let mut app = App {
         ctl,
         store,
@@ -1420,7 +1352,6 @@ fn main() -> Result<()> {
         login_refused: false,
         events: tx.clone(),
         net,
-        net_source,
         trial: None,
         find_id: 0,
         finding: false,
@@ -1428,7 +1359,6 @@ fn main() -> Result<()> {
         setup_id: 0,
         #[cfg(feature = "settings_test")]
         test_report: None,
-        ha,
         node_id,
         mqtt_up: false,
         marked_good: false,
@@ -1453,9 +1383,6 @@ fn main() -> Result<()> {
         weather: None,
         weather_msg: None,
         history_msgs: BTreeMap::new(),
-        weather_due: 0,
-        weather_by_mqtt: false,
-        history_due: true,
         restart_reason,
         vres_at_boot,
         boot_wifi_wait,

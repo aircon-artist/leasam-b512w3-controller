@@ -18,7 +18,7 @@ You need:
 - **The `esp` Rust toolchain** (Xtensa) from [espup](https://github.com/esp-rs/espup): `cargo install espup ldproxy espflash`, then `espup install`. Load its environment before building (`. $HOME/export-esp.ps1` on Windows, `. $HOME/export-esp.sh` elsewhere).
 - **Python 3.** esp-idf-sys downloads ESP-IDF v5.5.5 into `~/.espressif` on the first build, which takes a while.
 
-Copy `secrets.example.toml` to `secrets.toml` (git ignores it) and fill it in (see [Settings](#settings)). Then:
+Then:
 
 ```sh
 cd esp32-firmware
@@ -56,11 +56,10 @@ The board reboots into the new image. Rollback is on: an image that hasn't reach
 
 ## Settings
 
-The board keeps its Wi-Fi and MQTT settings in its own flash (NVS). `secrets.toml` only supplies them to a board that has none saved yet: once it has reached MQTT with the built-in ones, it saves them. After that:
+The board keeps its Wi-Fi and MQTT settings in its own flash (NVS). None are built into the firmware: a new board has none, so it stays off the network until it's set up [from the Kindle](#from-a-phone). The Kindle can control the aircon meanwhile. Updates keep the settings.
 
-- Updates don't need them built in. Without a `secrets.toml`, the firmware builds without any.
-- **Changing them in `secrets.toml` has no effect on that board.** To make it use the built-in ones again, erase the saved ones over serial: `espflash erase-region 0x9000 0x6000`. That also resets the thermostat and room settings.
-- Firmware 2.0.1 and older ignores the saved ones, and needs its own built in.
+- To clear them, erase them over serial: `espflash erase-region 0x9000 0x6000`. That also resets the thermostat and room settings.
+- Before replacing firmware 2.0.1 or older over the air, install 2.1.0 with its settings in `secrets.toml`. It saves them once it has reached MQTT; 2.0.1 never did.
 
 The board can also try new settings while it's running. It only saves them if they get it to the MQTT broker; if not, or if it restarts first, it goes back to the old ones.
 
@@ -78,14 +77,7 @@ The board also tells the Kindle its Wi-Fi network once the settings are saved. T
 
 ### Weather and history
 
-These come over MQTT from the [Aircon rooms blueprint](../home-assistant-blueprints/README.md), and need nothing here. The `ha_*` and `weather_entity` settings are for setups with an older version of it: the board then fetches them from HA's REST API. They're only ever built in.
-
-| Key | |
-|---|---|
-| `wifi_ssid`, `wifi_password` | |
-| `mqtt_host`, `mqtt_port`, `mqtt_user`, `mqtt_password` | Port defaults to 1883. |
-| `ha_url`, `ha_token` | Home Assistant's address (an IP address is safest) and a long-lived access token. Only for an older blueprint; leave them out otherwise. |
-| `weather_entity` | e.g. `weather.forecast_home`. |
+These come over MQTT from the [Aircon rooms blueprint](../home-assistant-blueprints/README.md), and need nothing here. Versions of the blueprint without a **Weather** setting don't send them, so update it before installing firmware 2.2.0 or later.
 
 ## Home Assistant
 
@@ -110,7 +102,6 @@ The Kindle no longer appears in HA as a device of its own. Delete its old *Airco
 | `sampler` (15) | Reads AUX, VRES and the tablet output at ~1 kHz. Every 10 ms it runs the tablet output's load shedding (VRES < 13 V for 75 ms switches it off) and checks the TPS2553's current-limit flag. Every second it sends the AUX mean to the main loop for the flow interlock. |
 | USB host tasks (C, `components/usb_link`) | ESP-IDF's USB host library and `usb_host_cdc_acm` driver. They open the Kindle (`1d6b:0104`) whenever it's plugged in, and pass bytes and connect/disconnect events to Rust. |
 | `setup`, `setup_page`, `find_broker` | Only while Wi-Fi is being set up. The first turns the hotspot on and off and checks the supply every 10 ms, the second is the web page, and the third looks for the MQTT broker. |
-| `ha_rest` | Only if `ha_url` is set, and no weather has come over MQTT lately. Fetches the weather every 30 minutes (2 minutes after a failure) and the rooms' last 75 minutes of history whenever the room list changes. |
 | main | Owns the controller. Handles MQTT messages, the Kindle's messages and the above, publishes changes, sends the Kindle its state at least every 5 s, and runs the watchdogs. |
 
 ### Watchdogs

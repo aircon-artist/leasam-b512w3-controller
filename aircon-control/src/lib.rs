@@ -25,8 +25,4 @@ pub mod de_f32 {
     pub fn f32<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
         f64::deserialize(d).map(|v| v as f32)
     }
-
-    pub fn option<'de, D: Deserializer<'de>>(d: D) -> Result<Option<f32>, D::Error> {
-        Option::<f64>::deserialize(d).map(|v| v.map(|v| v as f32))
-    }
 }

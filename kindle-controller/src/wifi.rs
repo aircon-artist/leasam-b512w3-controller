@@ -170,9 +170,8 @@ impl Supplicant {
         self.tell("AP_SCAN 1")?;
         self.tell("REMOVE_NETWORK all")?;
         let id: u32 = self.ask("ADD_NETWORK")?.trim().parse().context("ADD_NETWORK")?;
-        // In hex, so any name is fine.
-        let ssid: String = net.ssid.bytes().map(|b| format!("{b:02x}")).collect();
-        self.tell(&format!("SET_NETWORK {id} ssid {ssid}"))?;
+        // In quotes, up to the last one. Not in hex: Amazon's version takes that as the name.
+        self.tell(&format!("SET_NETWORK {id} ssid \"{}\"", net.ssid))?;
         self.tell(&format!("SET_NETWORK {id} scan_ssid 1"))?; // for hidden ones
         if net.password.is_empty() {
             self.tell(&format!("SET_NETWORK {id} key_mgmt NONE"))?;
@@ -206,7 +205,7 @@ struct Status {
 /// Only what wpa_supplicant would take, and nothing that could be another command.
 fn check(net: &WifiNetwork) -> Result<()> {
     let p = &net.password;
-    ensure!((1..=32).contains(&net.ssid.len()), "bad network name");
+    ensure!((1..=32).contains(&net.ssid.len()) && !net.ssid.contains(char::is_control), "bad network name");
     let ok = match p.len() {
         0 => true,
         8..=63 => p.bytes().all(|b| (0x20..0x7F).contains(&b)),

@@ -54,11 +54,7 @@ impl System for Fake {
     }
 }
 
-fn unhex(s: &str) -> String {
-    String::from_utf8((0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()).unwrap()
-}
-
-/// Answers like wpa_supplicant 2.2.
+/// Answers like the Kindle's wpa_supplicant 2.2. Amazon's takes a name in hex as the name itself.
 fn supplicant(w: &mut World, cmd: &str) -> String {
     let p: Vec<&str> = cmd.splitn(4, ' ').collect();
     match p[0] {
@@ -76,7 +72,8 @@ fn supplicant(w: &mut World, cmd: &str) -> String {
         }
         "SELECT_NETWORK" => {
             w.joins += 1;
-            let ssid = unhex(&w.fields["ssid"]);
+            let ssid = w.fields["ssid"].clone();
+            let ssid = ssid.strip_prefix('"').and_then(|s| s.strip_suffix('"')).unwrap_or(&ssid).to_string();
             let given = match w.fields.get("psk") {
                 Some(k) if k.starts_with('"') => k[1..k.len() - 1].to_string(),
                 Some(k) => k.clone(),
@@ -203,14 +200,16 @@ fn networks_are_set_up_the_way_wpa_supplicant_wants() {
     let odd = r#"a "quoted" pass"#;
     r.w().networks.insert("Café".into(), odd.into());
     t.take(&net("Café", odd)).unwrap();
-    assert_eq!(r.w().fields["ssid"], "436166c3a9");
+    assert_eq!(r.w().fields["ssid"], "\"Café\"");
     assert_eq!(r.w().fields["psk"], r#""a "quoted" pass""#);
+    r.w().networks.insert(r#"My "net""#.into(), String::new());
+    t.take(&net(r#"My "net""#, "")).unwrap();
     let key = "0123456789abcdef".repeat(4);
     r.w().networks.insert("Key".into(), key.clone());
     t.take(&net("Key", &key)).unwrap();
     assert_eq!(r.w().fields["psk"], key);
     let before = r.w().log.len();
-    for bad in [net("", ""), net("Home", "short"), net("Home", "two\nlines!"), net(&"x".repeat(33), ""), net("Home", &"g".repeat(64))] {
+    for bad in [net("", ""), net("two\nlines", ""), net("Home", "short"), net("Home", "two\nlines!"), net(&"x".repeat(33), ""), net("Home", &"g".repeat(64))] {
         assert!(t.take(&bad).is_err());
     }
     assert_eq!(r.w().log.len(), before, "never sent");

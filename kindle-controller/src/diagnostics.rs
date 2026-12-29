@@ -20,7 +20,7 @@ pub fn collect() -> Diagnostics {
     Diagnostics {
         battery_percent: battery_percent(),
         charging_status: charging_status(),
-        battery_current_ma: battery_sysfs("current_avg").and_then(|v| parse_micro_to_milli(&v)),
+        battery_current_ma: battery_current_ma(),
         battery_temp_c: battery_sysfs("temp").and_then(|v| v.parse().ok()),
         uptime_secs: std::fs::read_to_string("/proc/uptime").ok().and_then(|t| parse_uptime(&t)),
         wifi_dbm: std::fs::read_to_string("/proc/net/wireless").ok().and_then(|t| parse_wireless(&t)),
@@ -41,6 +41,11 @@ pub fn battery_status() -> (Option<u8>, bool) {
 /// The battery's own status from sysfs (see [`Diagnostics::charging_status`]).
 pub fn charging_status() -> Option<String> {
     battery_sysfs("status")
+}
+
+/// The fuel gauge's average battery current (see [`Diagnostics::battery_current_ma`]).
+pub fn battery_current_ma() -> Option<i32> {
+    battery_sysfs("current_avg").and_then(|v| parse_micro_to_milli(&v))
 }
 
 /// A file from the first battery under `/sys/class/power_supply`, trimmed.

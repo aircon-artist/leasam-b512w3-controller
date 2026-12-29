@@ -350,6 +350,8 @@ pub struct TabletStatus {
     pub wifi: bool,
     /// Signal strength in dBm, while connected.
     pub rssi: Option<i32>,
+    /// Its IPv4 address, while connected (even if Wi-Fi should be off).
+    pub ip: Option<String>,
     /// The Kindle has paused charging because the battery is within its thresholds.
     pub charge_paused: bool,
     /// The controller's version.

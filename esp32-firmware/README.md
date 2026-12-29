@@ -46,7 +46,7 @@ cargo run --release            # espflash flash --monitor, with partitions.csv
 After that, update over the air. Save an image, serve it over HTTP, then send its URL:
 
 ```sh
-espflash save-image --chip esp32s3 --partition-table partitions.csv \
+espflash save-image --chip esp32s3 --flash-size 8mb --partition-table partitions.csv \
     $CARGO_TARGET_DIR/xtensa-esp32s3-espidf/release/aircon-firmware aircon.bin
 python -m http.server 8000
 mosquitto_pub -h <broker> -t aircon_<mac>/ota/set -m http://<your-pc>:8000/aircon.bin
@@ -87,7 +87,7 @@ These are in addition to the Arduino sketch's entities:
 |---|---|
 | **Tablet Wi-Fi** (switch) | Turns the Kindle's Wi-Fi on or off. It shows the Kindle's real state, and is unavailable while the link is down. The Kindle's ⋮ menu has the same toggle. |
 | **Tablet charge start / stop** (numbers, config) | The Kindle charges at or below *start* (default 40 %) and pauses at or above *stop* (default 75 %). The 5 V output stays on throughout, because it carries the USB link. |
-| **Tablet battery, charging, current, battery temperature, uptime, Wi-Fi signal, software version** | From the Kindle, every minute. **Tablet charging** says `Paused` while the Kindle is holding off. |
+| **Tablet battery, charging, current, battery temperature, uptime, Wi-Fi signal, IP address, software version** | From the Kindle, every minute. **Tablet charging** says `Paused` while the Kindle is holding off. |
 | **Tablet link** (connectivity), **Tablet link reconnects** | The link counts as up while the Kindle has said something in the last 15 s. |
 | **Tablet power cycles** | See below. |
 | **Firmware version** | |

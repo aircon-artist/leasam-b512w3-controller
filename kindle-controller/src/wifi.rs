@@ -8,6 +8,7 @@
 //! does the same.
 
 use std::io::{Read, Write};
+use std::net::Ipv4Addr;
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::UnixDatagram;
 use std::path::{Path, PathBuf};
@@ -29,6 +30,7 @@ pub trait System: Send {
     /// The switch the controller has always used. It also loads the driver.
     fn enable(&self, on: bool) -> bool;
     fn manager_running(&self) -> bool;
+    /// Starts it, and waits until it's listening, or stops it.
     fn manager(&self, start: bool) -> bool;
     /// Gets an address and keeps it renewed. False if there's none to be had, or on `stop`.
     fn start_dhcp(&self, stop: &AtomicBool) -> bool;
@@ -41,6 +43,9 @@ pub trait System: Send {
 pub struct Kindle;
 
 const MANAGER: &str = "wifid";
+/// How long Amazon's manager may take to start listening. Normally under a second.
+const MANAGER_READY: Duration = Duration::from_secs(5);
+pub const INTERFACE: &str = "wlan0";
 const DHCP_PID: &str = "/var/run/udhcpc.wlan0.pid";
 const DHCP_TIMEOUT: Duration = Duration::from_secs(40);
 
@@ -55,13 +60,28 @@ impl System for Kindle {
 
     fn manager(&self, start: bool) -> bool {
         lipc::run(if start { "start" } else { "stop" }, &[MANAGER]);
-        self.manager_running() == start
+        if self.manager_running() != start {
+            return false;
+        }
+        if start {
+            // The switch does nothing until it's listening: then it would connect whatever
+            // the switch says.
+            let began = Instant::now();
+            while lipc::get_string("com.lab126.wifid", "cmState").is_none() {
+                if began.elapsed() >= MANAGER_READY {
+                    warn!("Wi-Fi: {MANAGER} is slow to start");
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+        true
     }
 
     fn start_dhcp(&self, stop: &AtomicBool) -> bool {
         self.stop_dhcp();
         // As wifid runs it. It goes into the background once it has an address.
-        let args = ["-R", "-n", "-S", "361", "-p", DHCP_PID, "-i", "wlan0"];
+        let args = ["-R", "-n", "-S", "361", "-p", DHCP_PID, "-i", INTERFACE];
         let child = Command::new("udhcpc").args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
         let Ok(mut child) = child.inspect_err(|e| warn!("can't run udhcpc: {e}")) else { return false };
         let began = Instant::now();
@@ -87,29 +107,34 @@ impl System for Kindle {
     }
 
     fn connected(&self) -> bool {
-        has_address("wlan0")
+        address(INTERFACE).is_some()
     }
 }
 
-/// Whether a network interface is up, with a connection and an IPv4 address.
-fn has_address(interface: &str) -> bool {
+/// A network interface's IPv4 address, while it's up and has a connection.
+pub fn address(interface: &str) -> Option<Ipv4Addr> {
     let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
     // SAFETY: getifaddrs fills in `list`, freed below.
     if unsafe { libc::getifaddrs(&mut list) } != 0 {
         warn!("can't list the network interfaces: {}", std::io::Error::last_os_error());
-        return false;
+        return None;
     }
     let running = (libc::IFF_UP | libc::IFF_RUNNING) as libc::c_uint;
-    let mut found = false;
+    let mut found = None;
     let mut next = list;
-    // SAFETY: a linked list of valid entries that ends in null; an address may be null.
+    // SAFETY: a linked list of valid entries that ends in null. An address may be null; one
+    // of family AF_INET is a sockaddr_in.
     while let Some(i) = unsafe { next.as_ref() } {
-        found |= unsafe {
-            std::ffi::CStr::from_ptr(i.ifa_name).to_bytes() == interface.as_bytes()
-                && i.ifa_flags & running == running
-                && i.ifa_addr.as_ref().is_some_and(|a| i32::from(a.sa_family) == libc::AF_INET)
-        };
         next = i.ifa_next;
+        let name = unsafe { std::ffi::CStr::from_ptr(i.ifa_name) };
+        if name.to_bytes() != interface.as_bytes() || i.ifa_flags & running != running {
+            continue;
+        }
+        if unsafe { i.ifa_addr.as_ref() }.is_some_and(|a| i32::from(a.sa_family) == libc::AF_INET) {
+            let a = unsafe { i.ifa_addr.cast::<libc::sockaddr_in>().read_unaligned() };
+            found = Some(Ipv4Addr::from(u32::from_be(a.sin_addr.s_addr)));
+            break;
+        }
     }
     // SAFETY: from getifaddrs, and not used after this.
     unsafe { libc::freeifaddrs(list) };
@@ -451,8 +476,8 @@ fn work<S: System>(t: &Takeover<S>, rx: &mpsc::Receiver<Want>) {
                 t.hand_back();
                 t.sys.enable(false);
             } else if t.sys.connected() {
-                // Amazon's manager can miss the switch while it's starting, and connect
-                // some seconds later. So this is checked for as long as Wi-Fi is off.
+                // Amazon's manager may have missed the switch, and can connect some
+                // seconds later. So this is checked for as long as Wi-Fi is off.
                 bad_checks += 1;
                 warn!("Wi-Fi: still connected, turning it off again");
                 t.off_again();

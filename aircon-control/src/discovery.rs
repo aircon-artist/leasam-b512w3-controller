@@ -168,6 +168,7 @@ impl Device<'_> {
                 diag(json!({"unit_of_meas": "s", "dev_cla": "duration", "stat_cla": "total_increasing"})), true),
             self.sensor("tablet_rssi", "Tablet Wi-Fi signal",
                 diag(json!({"unit_of_meas": "dBm", "dev_cla": "signal_strength", "stat_cla": "measurement"})), true),
+            self.sensor("tablet_ip", "Tablet IP address", diag(json!({"icon": "mdi:ip-network"})), true),
             self.sensor("tablet_version", "Tablet software version", diag(json!({"icon": "mdi:tablet"})), true),
         ]
     }
@@ -244,6 +245,7 @@ pub fn tablet_states(s: &link::TabletStatus) -> Vec<(&'static str, String)> {
         ("tablet_battery_temp", opt(s.battery_temp.map(|v| v.to_string()))),
         ("tablet_uptime", opt(s.uptime.map(|v| v.to_string()))),
         ("tablet_rssi", opt(s.rssi.map(|v| v.to_string()))),
+        ("tablet_ip", opt(s.ip.clone())),
         ("tablet_version", s.version.clone()),
     ]
 }
@@ -296,5 +298,17 @@ mod tests {
         let st = tablet_states(&s);
         assert!(st.contains(&("tablet_charging", "Paused".into())));
         assert!(st.contains(&("tablet_rssi", "None".into())));
+        assert!(st.contains(&("tablet_ip", "None".into())));
+    }
+
+    #[test]
+    fn the_tablets_address_is_announced_and_published() {
+        assert!(dev().all(&[]).iter().any(|(t, p)| t.contains("/tablet_ip/") && p.contains("\"diagnostic\"")));
+        let s = link::TabletStatus { ip: Some("10.0.0.9".into()), ..Default::default() };
+        assert!(tablet_states(&s).contains(&("tablet_ip", "10.0.0.9".into())));
+        // Kindles from before this don't send it.
+        let old = r#"{"t":"status","wifi":true,"charge_paused":false,"version":"0.1.0"}"#;
+        let link::ToEsp::Status(s) = link::decode(old.as_bytes()).unwrap() else { panic!() };
+        assert_eq!(s.ip, None);
     }
 }

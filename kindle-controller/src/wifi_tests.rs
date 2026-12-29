@@ -429,6 +429,7 @@ fn off_that_never_works_is_tried_less_often() {
 
 #[test]
 fn finds_an_interfaces_address() {
-    assert!(has_address(if cfg!(target_os = "macos") { "lo0" } else { "lo" }));
-    assert!(!has_address("nothing0"));
+    let lo = if cfg!(target_os = "macos") { "lo0" } else { "lo" };
+    assert_eq!(address(lo), Some(Ipv4Addr::LOCALHOST));
+    assert_eq!(address("nothing0"), None);
 }

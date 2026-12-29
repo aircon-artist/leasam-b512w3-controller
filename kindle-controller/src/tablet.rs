@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use aircon_link::{TabletSettings, TabletStatus};
 use log::{info, warn};
 
-use crate::{charge_guard, diagnostics, lipc};
+use crate::{charge_guard, diagnostics, lipc, wifi};
 
 // ---------- Wi-Fi ----------
 
@@ -110,15 +110,16 @@ impl Drop for ChargePause {
 
 pub fn status(charge_paused: bool) -> TabletStatus {
     let d = diagnostics::collect();
-    let wifi = wifi_enabled().unwrap_or(false);
+    let on = wifi_enabled().unwrap_or(false);
     TabletStatus {
         battery: d.battery_percent,
         charging: d.charging_status,
         current: d.battery_current_ma,
         battery_temp: d.battery_temp_c,
         uptime: d.uptime_secs,
-        wifi,
-        rssi: d.wifi_dbm.filter(|_| wifi),
+        wifi: on,
+        rssi: d.wifi_dbm.filter(|_| on),
+        ip: wifi::address(wifi::INTERFACE).map(|a| a.to_string()),
         charge_paused,
         version: env!("CARGO_PKG_VERSION").to_string(),
     }

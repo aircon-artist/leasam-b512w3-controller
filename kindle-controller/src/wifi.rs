@@ -33,6 +33,8 @@ pub trait System: Send {
     /// Gets an address and keeps it renewed. False if there's none to be had, or on `stop`.
     fn start_dhcp(&self, stop: &AtomicBool) -> bool;
     fn stop_dhcp(&self);
+    /// Whether it's on a network, whatever the switch says.
+    fn connected(&self) -> bool;
 }
 
 /// The real one.
@@ -83,6 +85,35 @@ impl System for Kindle {
             lipc::run("kill", &[&pid.to_string()]);
         }
     }
+
+    fn connected(&self) -> bool {
+        has_address("wlan0")
+    }
+}
+
+/// Whether a network interface is up, with a connection and an IPv4 address.
+fn has_address(interface: &str) -> bool {
+    let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
+    // SAFETY: getifaddrs fills in `list`, freed below.
+    if unsafe { libc::getifaddrs(&mut list) } != 0 {
+        warn!("can't list the network interfaces: {}", std::io::Error::last_os_error());
+        return false;
+    }
+    let running = (libc::IFF_UP | libc::IFF_RUNNING) as libc::c_uint;
+    let mut found = false;
+    let mut next = list;
+    // SAFETY: a linked list of valid entries that ends in null; an address may be null.
+    while let Some(i) = unsafe { next.as_ref() } {
+        found |= unsafe {
+            std::ffi::CStr::from_ptr(i.ifa_name).to_bytes() == interface.as_bytes()
+                && i.ifa_flags & running == running
+                && i.ifa_addr.as_ref().is_some_and(|a| i32::from(a.sa_family) == libc::AF_INET)
+        };
+        next = i.ifa_next;
+    }
+    // SAFETY: from getifaddrs, and not used after this.
+    unsafe { libc::freeifaddrs(list) };
+    found
 }
 
 /// Files and timings: tests use their own.
@@ -100,12 +131,15 @@ pub struct Setup {
     pub start_wait: Duration,
     pub join_wait: Duration,
     pub poll: Duration,
-    /// How often the connection is checked...
+    /// How often the connection is checked, or with Wi-Fi off, that there's none...
     pub check_every: Duration,
-    /// ...how many failed checks in a row before joining again...
+    /// ...how many failed checks in a row before joining again (or, with Wi-Fi off, before
+    /// trying less often)...
     pub checks: u32,
     /// ...and how long Amazon's manager keeps Wi-Fi before the next attempt.
     pub retry_after: Duration,
+    /// Between on and off, when Wi-Fi didn't go off the first time.
+    pub off_pause: Duration,
 }
 
 impl Default for Setup {
@@ -121,6 +155,7 @@ impl Default for Setup {
             check_every: Duration::from_secs(30),
             checks: 4,
             retry_after: Duration::from_secs(10 * 60),
+            off_pause: Duration::from_secs(1),
         }
     }
 }
@@ -290,6 +325,14 @@ impl<S: System> Takeover<S> {
         }
     }
 
+    /// Turns Wi-Fi off again when it's still connected. The switch already says off, so it
+    /// has to go on first for Amazon's manager to see a change.
+    fn off_again(&self) {
+        self.sys.enable(true);
+        std::thread::sleep(self.setup.off_pause);
+        self.sys.enable(false);
+    }
+
     fn load(&self) -> Option<WifiNetwork> {
         serde_json::from_slice(&std::fs::read(&self.setup.saved).ok()?).ok()
     }
@@ -377,6 +420,7 @@ fn work<S: System>(t: &Takeover<S>, rx: &mpsc::Receiver<Want>) {
     let mut want: Option<Want> = None;
     // The network we're on, if we have Wi-Fi.
     let mut current: Option<WifiNetwork> = None;
+    // In a row: not connected with Wi-Fi on, or still connected with it off.
     let mut bad_checks = 0;
     let mut retry_at: Option<Instant> = None;
     loop {
@@ -393,16 +437,31 @@ fn work<S: System>(t: &Takeover<S>, rx: &mpsc::Receiver<Want>) {
         while let Ok(w) = rx.try_recv() {
             news = Some(w);
         }
-        if news.is_some() {
+        let told = news.is_some();
+        if told {
             want = news;
             retry_at = None;
         }
         let Some(w) = &want else { continue };
         if !w.on {
             current = None;
-            t.hand_back();
-            t.sys.enable(false);
-            want = None;
+            retry_at = None;
+            if told {
+                bad_checks = 0;
+                t.hand_back();
+                t.sys.enable(false);
+            } else if t.sys.connected() {
+                // Amazon's manager can miss the switch while it's starting, and connect
+                // some seconds later. So this is checked for as long as Wi-Fi is off.
+                bad_checks += 1;
+                warn!("Wi-Fi: still connected, turning it off again");
+                t.off_again();
+                if bad_checks >= t.setup.checks {
+                    retry_at = Some(Instant::now() + t.setup.retry_after);
+                }
+            } else {
+                bad_checks = 0;
+            }
             continue;
         }
         let saved = t.load();

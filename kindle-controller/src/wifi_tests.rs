@@ -19,13 +19,28 @@ struct World {
     dhcp_fails: bool,
     dhcp_slow: bool,
     joins: u32,
+    /// Amazon's manager misses the switch while it starts, then connects.
+    manager_slow: bool,
+    starting: bool,
+    /// Turning Wi-Fi off never works.
+    off_fails: bool,
+    /// Connected by Amazon's manager.
+    amazons: bool,
+    /// Every change of the switch.
+    switched: Vec<bool>,
 }
 
 struct Fake(Arc<Mutex<World>>);
 
 impl System for Fake {
     fn enable(&self, on: bool) -> bool {
-        self.0.lock().unwrap().enabled = on;
+        let mut w = self.0.lock().unwrap();
+        // Only a change does anything.
+        if w.enabled != on && w.manager && !w.starting && !w.off_fails {
+            w.amazons = on;
+        }
+        w.enabled = on;
+        w.switched.push(on);
         true
     }
     fn manager_running(&self) -> bool {
@@ -35,6 +50,8 @@ impl System for Fake {
         let mut w = self.0.lock().unwrap();
         if start || !w.stop_fails {
             w.manager = start;
+            w.starting = start && w.manager_slow;
+            w.amazons = false;
         }
         w.manager == start
     }
@@ -51,6 +68,13 @@ impl System for Fake {
     }
     fn stop_dhcp(&self) {
         self.0.lock().unwrap().dhcp = false;
+    }
+    fn connected(&self) -> bool {
+        let mut w = self.0.lock().unwrap();
+        if std::mem::take(&mut w.starting) {
+            w.amazons = true;
+        }
+        w.amazons || w.dhcp
     }
 }
 
@@ -117,6 +141,7 @@ impl Rig {
             check_every: ms(20),
             checks: 3,
             retry_after: ms(300),
+            off_pause: ms(5),
         };
         let world = Arc::new(Mutex::new(World {
             manager: true,
@@ -355,4 +380,55 @@ fn without_wpa_supplicant_amazons_manager_is_left_alone() {
     let t = Takeover::new(Fake(r.world.clone()), Setup { control: r.dir.join("missing"), ..r.setup.clone() });
     assert!(t.take(&net("Home", "secret-one")).is_err());
     assert!(r.w().manager && !r.setup.marker.exists());
+}
+
+#[test]
+fn off_is_off_even_if_amazons_manager_misses_it() {
+    let r = Rig::new("off");
+    r.w().manager_slow = true;
+    let mut b = BoardWifi::spawn(r.takeover()).unwrap();
+    b.set_network(net("Home", "secret-one"));
+    b.set_on(true);
+    r.until("on Home", |w| w.dhcp);
+    r.w().switched.clear();
+    b.set_on(false);
+    r.until("off again", |w| w.switched == [false, true, false] && !w.amazons);
+    // Then it's left alone.
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(r.w().switched, [false, true, false]);
+    assert!(r.handed_back());
+    // Amazon's manager connects by itself later on.
+    r.w().amazons = true;
+    r.until("off once more", |w| w.switched.len() == 5 && !w.amazons);
+    // On still works afterwards.
+    b.set_on(true);
+    r.until("on Home again", |w| w.enabled && w.dhcp);
+}
+
+#[test]
+fn off_that_never_works_is_tried_less_often() {
+    let mut r = Rig::new("offbad");
+    r.setup.retry_after = Duration::from_secs(30);
+    r.w().amazons = true;
+    r.w().off_fails = true;
+    let mut b = BoardWifi::spawn(r.takeover()).unwrap();
+    // Until it's told, Wi-Fi is left as it is.
+    std::thread::sleep(Duration::from_millis(60));
+    assert!(r.w().switched.is_empty());
+    b.set_on(false);
+    let tries = 1 + 2 * r.setup.checks as usize;
+    r.until("tried", |w| w.switched.len() == tries);
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(r.w().switched.len(), tries);
+    assert!(!r.w().enabled);
+    // Turning it on doesn't wait for that.
+    b.set_network(net("Home", "secret-one"));
+    b.set_on(true);
+    r.until("on Home", |w| w.dhcp);
+}
+
+#[test]
+fn finds_an_interfaces_address() {
+    assert!(has_address(if cfg!(target_os = "macos") { "lo0" } else { "lo" }));
+    assert!(!has_address("nothing0"));
 }

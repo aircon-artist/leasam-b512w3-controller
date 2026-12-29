@@ -42,6 +42,13 @@ impl Rect {
         let b = self.bottom().min(o.bottom());
         Rect::new(x, y, (r - x).max(0), (b - y).max(0))
     }
+
+    /// This rectangle, widened if need be to at least `min` pixels each way. It grows right
+    /// and down, but is moved back to stay inside `bounds` (which must be at least that big).
+    pub fn at_least(&self, min: i32, bounds: &Rect) -> Rect {
+        let (w, h) = (self.w.max(min), self.h.max(min));
+        Rect::new(self.x.min(bounds.right() - w), self.y.min(bounds.bottom() - h), w, h)
+    }
 }
 
 #[derive(Clone)]
@@ -284,6 +291,18 @@ mod tests {
         b.fill_rect(Rect::new(10, 5, 20, 3), BLACK);
         b.blend(60, 40, BLACK, 128);
         assert_eq!(a.diff_bounds(&b), Some(Rect::new(10, 5, 51, 36)));
+    }
+
+    #[test]
+    fn at_least_grows_only_thin_sides_and_stays_in_bounds() {
+        let bounds = Rect::new(0, 0, 100, 50);
+        let grow = |x, y, w, h| Rect::new(x, y, w, h).at_least(2, &bounds);
+        assert_eq!(grow(10, 20, 1, 1), Rect::new(10, 20, 2, 2));
+        assert_eq!(grow(10, 20, 5, 1), Rect::new(10, 20, 5, 2));
+        assert_eq!(grow(10, 20, 1, 5), Rect::new(10, 20, 2, 5));
+        assert_eq!(grow(10, 20, 2, 5), Rect::new(10, 20, 2, 5));
+        assert_eq!(grow(99, 49, 1, 1), Rect::new(98, 48, 2, 2));
+        assert_eq!(grow(0, 49, 100, 1), Rect::new(0, 48, 100, 2));
     }
 
     #[test]

@@ -21,7 +21,12 @@ pub enum Waveform {
     Full,
 }
 
+/// The smallest width and height a refresh may have. FBInk refuses anything one pixel wide
+/// or high (it can hang some Kindles) without asking the driver, which we see as an EIO.
+pub const MIN_SIZE: i32 = 2;
+
 pub trait Refresher {
+    /// Shows `rect` (in panel coordinates), which must be at least `MIN_SIZE` each way.
     fn refresh(&mut self, rect: Rect, waveform: Waveform) -> Result<()>;
 }
 

@@ -100,7 +100,9 @@ impl Display {
         if update == Update::Full || self.needs_full {
             return self.flash_all(back);
         }
-        let diff = self.front.diff_bounds(back);
+        // Grown here rather than just for the refresh, so that `rough` and the ghosting
+        // counts cover everything that's really refreshed.
+        let diff = self.front.diff_bounds(back).map(|d| d.at_least(refresh::MIN_SIZE, &back.bounds()));
         let dirty = match (diff, update, self.rough) {
             (Some(d), Update::Fast, _) => {
                 let area = self.rough.map_or(d, |(r, _)| r.union(&d));
@@ -159,5 +161,94 @@ impl Display {
             self.needs_full = true;
         }
         result
+    }
+}
+
+// These use the framebuffer stub, which only exists off Linux.
+#[cfg(all(test, not(target_os = "linux")))]
+mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use anyhow::bail;
+
+    use super::canvas::BLACK;
+    use super::*;
+
+    const PANEL: (i32, i32) = (1072, 1448);
+
+    type Log = Rc<RefCell<Vec<(Rect, Waveform)>>>;
+
+    /// Records refreshes, refusing the same regions FBInk does.
+    struct FakeFbink(Log);
+
+    impl Refresher for FakeFbink {
+        fn refresh(&mut self, r: Rect, waveform: Waveform) -> Result<()> {
+            if r.w <= 1 || r.h <= 1 {
+                bail!("refused {r:?}");
+            }
+            assert!(r.x >= 0 && r.y >= 0 && r.right() <= PANEL.0 && r.bottom() <= PANEL.1, "{r:?} is off the panel");
+            self.0.borrow_mut().push((r, waveform));
+            Ok(())
+        }
+    }
+
+    /// A display already showing a blank canvas, and the refreshes it makes from then on.
+    fn display(degrees: u32) -> (Display, Canvas, Log) {
+        let log = Rc::new(RefCell::new(Vec::new()));
+        let rotation = Rotation::new(degrees, PANEL).unwrap();
+        let (w, h) = rotation.logical_size();
+        let display = Display {
+            fb: Framebuffer,
+            refresher: Box::new(FakeFbink(log.clone())),
+            rotation,
+            front: Canvas::new(w, h),
+            ghosting: Ghosting::new(w, h),
+            needs_full: false,
+            full_refresh_every: 20,
+            rough: None,
+        };
+        (display, Canvas::new(w, h), log)
+    }
+
+    #[test]
+    fn thin_changes_are_refreshed_without_a_full_flash() {
+        for degrees in [0, 90, 180, 270] {
+            let (w, h) = Rotation::new(degrees, PANEL).unwrap().logical_size();
+            for change in [
+                Rect::new(594, 430, 1, 1),
+                Rect::new(594, 430, 1, 5),
+                Rect::new(594, 430, 270, 1),
+                Rect::new(0, 0, 1, 1),
+                Rect::new(w - 1, h - 1, 1, 1),
+                Rect::new(0, h - 1, w, 1),
+                Rect::new(w - 1, 0, 1, h),
+            ] {
+                for (update, waveform) in [(Update::Normal, Waveform::Partial), (Update::Fast, Waveform::Fast)] {
+                    let (mut display, mut back, log) = display(degrees);
+                    back.fill_rect(change, BLACK);
+                    display.present(&back, update).unwrap();
+                    assert!(!display.needs_full);
+                    let log = log.borrow();
+                    assert_eq!(log.len(), 1);
+                    let phys = display.rotation.rect_to_physical(change);
+                    assert_eq!(log[0].0.intersect(&phys), phys, "the change is shown");
+                    assert_eq!(log[0].1, waveform);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_thin_fast_change_can_be_cleaned_up() {
+        let (mut display, mut back, log) = display(90);
+        back.fill_rect(Rect::new(594, 430, 1, 1), 0x55);
+        display.present(&back, Update::Fast).unwrap();
+        display.present(&back, Update::Normal).unwrap();
+        let log = log.borrow();
+        assert_eq!(log.len(), 2);
+        assert_eq!(log[0].0, log[1].0);
+        assert_eq!(log[1].1, Waveform::Partial);
+        assert_eq!(display.front.diff_bounds(&back), None);
     }
 }
